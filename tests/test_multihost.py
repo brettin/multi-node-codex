@@ -4,6 +4,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 from atlas_cluster.bridge import Bridge
@@ -96,7 +97,7 @@ class MultiHostTests(unittest.TestCase):
 
     def test_legacy_run_migration_preserves_history(self):
         path=self.root/'legacy.sqlite3'
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute('CREATE TABLE runs (run TEXT PRIMARY KEY,project TEXT,thread TEXT,turn TEXT,status TEXT,updated REAL)')
             db.execute('INSERT INTO runs VALUES (?,?,?,?,?,?)',('old','atlas','thread','turn','completed',123.0))
         migrated=Store(path)

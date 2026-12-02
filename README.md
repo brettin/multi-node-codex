@@ -1,6 +1,6 @@
 # Multi-node Codex over SSH
 
-Run a main coordinator on a laptop and a separate coordinator with native subagents on each remote Linux machine. A Python bridge shares durable mailboxes, exclusive task claims and versioned text artifacts across the teams. Canonical project files stay on the laptop.
+Run a main coordinator on a laptop and a separate coordinator with native subagents on each remote Linux machine. A Python bridge shares durable mailboxes, exclusive task claims, versioned evidence, recovery checkpoints and reviewed knowledge across the teams. Canonical project files and the persistent memory store stay on the laptop.
 
 With the example three remote hosts and a separately configured 16-worker laptop limit, capacity is **64 workers plus four coordinators**. This is a group of cooperating native sessions. Model calls still use the configured provider and share its quotas.
 
@@ -11,19 +11,27 @@ With the example three remote hosts and a separately configured 16-worker laptop
 | Deploy from a fresh clone onto new machines | [Deployment](docs/deployment.md) |
 | Start, check status, shut down, restart, refresh credentials | [Operations](docs/operations.md) |
 | Understand processes, communication and security boundaries | [Architecture](docs/architecture.md) |
+| Save checkpoints, review knowledge and recall it across runs | [Unit memory](MEMORY.md) |
 | Undo deployment, back up state and recover | [Rollback and recovery](docs/rollback.md) |
 | Direct the laptop coordinator | [Coordinator instructions](LAPTOP_COORDINATOR.md) |
 | Understand what changed in this distribution | [Change log](CHANGELOG.md) |
 
 ## Supported configuration
 
-- Laptop: macOS or Linux, Python 3.11+, OpenSSH with Unix-socket forwarding, and a configured Codex installation.
+- Laptop: macOS or Linux, Python 3.11+ with SQLite FTS5, OpenSSH with Unix-socket forwarding, and a configured Codex installation. The deployment guide includes an FTS5 check.
 - Remote: Linux, Python 3.11+, OpenSSH server and a working Codex sandbox. Live validation used Ubuntu 24.04 on ARM64.
 - Codex: **0.166.0-alpha.6**, pinned because the experimental App Server protocol can change.
 - Provider: **AmSC MAG**, with `AMSC_TOKEN` supplied in the laptop bridge's environment, and a local `~/.codex/mag-models.json` catalog. This distribution provisions that provider; other authentication/provider arrangements need adaptation.
 - Initial snapshot key: `atlas`. It can point to your chosen project folder. Initial deployment uses the documented standard home-relative layout. Additional projects can be configured afterwards.
 
 No Python packages need installing: runtime and tests use the standard library. No cloud scheduler, PBS or Slurm integration is included. The bridge does not run at login and starts no research automatically.
+
+This version exposes MCP server `0.3.0`: 19 laptop tools and 16 remote-worker
+tools. Shared memory uses the existing bridge and database; native Codex memory
+features and lifecycle hooks are not required. For an existing installation,
+follow [Upgrade to shared unit memory](docs/deployment.md#upgrade-to-shared-unit-memory)
+before deploying this source. Do not register a second checkout against hosts
+already served by another bridge.
 
 ## Quick reference after deployment
 
@@ -45,16 +53,21 @@ python3 teamctl.py stop
 
 See [Operations](docs/operations.md) before stopping an active run. Native laptop workers are controlled by their own coordinator. Keep the laptop awake while using the bridge.
 
+On startup, verify `team_status.unit_memory.version` is `1`. Before planning or
+resuming work, the laptop coordinator retrieves `team_memory_context`. Remote
+dispatch supplies a bounded memory packet automatically. Before shutdown, each
+participant saves a checkpoint; `stop` does not create checkpoints itself.
+
 ## Repository contents
 
-- `atlas_cluster/`: SSH App Server transport, multi-host routing, SQLite coordination and MCP adapter.
+- `atlas_cluster/`: SSH App Server transport, multi-host routing, SQLite coordination, persistent unit memory and MCP adapter.
 - `teamctl.py`: lifecycle commands and tool-call CLI.
 - `prepare_deployment.py`: read-only remote preflight and private snapshot/baseline generation.
 - `provision.py`: initial config/code/snapshot deployment or code-only updates.
 - `register_local.py`: exact, removable laptop MCP registration.
 - `rollback.py`, `admin/`: conservative uninstall and Ubuntu sandbox profile undo.
 - `settings.example.json`, `examples/`: non-secret configuration and dispatch examples.
-- `tests/`: offline regression tests and an explicitly invoked live smoke test.
+- `tests/`: regression tests, a model-free memory transport check, and a separately invoked agent smoke test.
 
 Copy `settings.example.json` to `settings.json` and edit it following the deployment guide. `settings.json`, `.state/`, credentials and local environment files are ignored by Git. Private runtime state and project snapshots are not distributed.
 
@@ -64,6 +77,18 @@ Copy `settings.example.json` to `settings.json` and edit it following the deploy
 python3 -m unittest discover -s tests -v
 ```
 
-Tests cover cross-host routing, isolation, persistence, claims, artifact revisions, conservative rollback and deployment input handling. Live tests make provider calls and spawn a bounded native worker; their commands are in the operations guide. The predecessor installation passed live tests on dell1, dell2 and spark1. This fresh repository adds deployment packaging and offline checks; it has not redeployed those running hosts. Full 64-worker throughput has not been load-tested.
+Tests cover cross-host routing, isolation, persistence, claims, artifact revisions,
+memory review/revision rules, recovery checkpoints, search, context budgets,
+conservative rollback and deployment input handling. The transport test opens a
+temporary Unix socket; the test environment must permit local sockets. It uses
+temporary state and makes no network or model calls.
+
+`tests/memory_smoke.py` verifies deployed memory tools and SSH tunnels without
+model calls. `tests/live_smoke.py` separately makes provider calls and spawns a
+bounded native worker. See [Operations](docs/operations.md#validation) for both.
+The source installation passed memory transport checks on dell1, dell2 and
+spark1. This standalone package has been tested separately without changing the
+running installation or its MCP registration. Full 64-worker throughput and
+model adherence to checkpoint cadence have not been established by those tests.
 
 Protocol references: [App Server](https://learn.chatgpt.com/docs/app-server), [MCP](https://learn.chatgpt.com/docs/extend/mcp), [sandboxing](https://learn.chatgpt.com/docs/sandboxing), and [security cookbook](https://learn.chatgpt.com/docs/enterprise/security-cookbook).

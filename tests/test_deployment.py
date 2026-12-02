@@ -7,6 +7,7 @@ from provision import snapshot_file,remote_config
 import tomllib
 import json
 import tarfile
+import shutil
 from unittest.mock import patch
 import prepare_deployment
 import provision
@@ -40,6 +41,37 @@ class DeploymentTests(unittest.TestCase):
                 self.assertNotIn('settings.json',archive.getnames())
             receipt=json.loads((root/'.state/deployment-node1.json').read_text())
             self.assertEqual(receipt['host'],'node1')
+
+    def test_code_only_upgrade_includes_memory_without_private_state(self):
+        package=Path(provision.__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            shutil.copytree(package/'atlas_cluster',root/'atlas_cluster',
+                            ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copy2(package/'teamctl.py',root/'teamctl.py')
+            h='/home/example';r=h+'/.local/share/atlas-codex'
+            settings={'default_host':'node1','model':'gpt-6-astra','provider':'mag',
+                      'credential_env':'AMSC_TOKEN','hosts':{'node1':{'remote_root':r,
+                      'remote_codex':h+'/.local/bin/codex','projects':{'atlas':{
+                      'source':str(root/'missing-project'),'remote_cwd':r+'/projects/atlas'}}}}}
+            (root/'settings.json').write_text(json.dumps(settings))
+            (root/'.state').mkdir();(root/'.state/team.sqlite3').write_bytes(b'private state')
+            (root/'.env').write_text('PRIVATE_SENTINEL=do-not-package')
+            with patch.object(provision,'ROOT',root),patch('sys.argv',
+                    ['provision.py','--host','node1','--code-only']),\
+                    patch('provision.subprocess.run') as remote,patch('builtins.print'):
+                provision.main()
+                self.assertEqual(remote.call_count,1)
+                self.assertEqual(remote.call_args.args[0][:4],['ssh','-o','BatchMode=yes','node1'])
+            prefix='.local/share/atlas-codex/code/'
+            with tarfile.open(root/'.state/deploy-node1.tar.gz') as archive:
+                expected={prefix+'teamctl.py'}|{
+                    prefix+'atlas_cluster/'+p.name for p in (package/'atlas_cluster').glob('*.py')}
+                self.assertEqual(set(archive.getnames()),expected)
+                self.assertEqual(archive.extractfile(prefix+'atlas_cluster/memory.py').read(),
+                                 (package/'atlas_cluster/memory.py').read_bytes())
+            receipt=json.loads((root/'.state/deployment-node1.json').read_text())
+            self.assertEqual(receipt['deployed'],'code')
 
     def test_inventory_excludes_credentials_caches_and_symlinks(self):
         with tempfile.TemporaryDirectory() as temp:
