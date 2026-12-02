@@ -6,13 +6,35 @@ This workflow provisions new remote installations without replacing existing one
 
 Clone this repository into its permanent location. MCP registration records absolute paths, so moving the checkout later requires updating the registration.
 
-Install Python 3.11+ and Git, have Codex configured for MAG, and confirm that `~/.codex/config.toml` and `~/.codex/mag-models.json` exist. Supply `AMSC_TOKEN` through your established authentication mechanism. Do not put its value in this repository, command arguments or a dispatch file.
+Install Python 3.11+ with SQLite FTS5 and Git, have Codex configured for MAG, and confirm that `~/.codex/config.toml` and `~/.codex/mag-models.json` exist. Supply `AMSC_TOKEN` through your established authentication mechanism. Do not put its value in this repository, command arguments or a dispatch file.
+
+Verify FTS5 using the same Python interpreter that will run the laptop bridge:
+
+```sh
+python3 - <<'PY'
+import sqlite3
+db = sqlite3.connect(':memory:')
+try:
+    db.execute('CREATE VIRTUAL TABLE probe USING fts5(content)')
+    print('SQLite', sqlite3.sqlite_version, 'with FTS5 is available')
+finally:
+    db.close()
+PY
+```
+
+If this fails with `no such module: fts5`, use a Python distribution whose SQLite
+includes FTS5 before starting the bridge. There is no separate Python package
+to install for this implementation. Only the laptop opens the memory database;
+remote adapters forward requests to it. Use Python 3.11+ on each remote as before.
 
 ```sh
 python3 --version
 python3 -m unittest discover -s tests -v
 cp settings.example.json settings.json
 ```
+
+Tests need permission to open a temporary Unix socket. They use isolated
+temporary databases and do not contact hosts or call a model.
 
 Edit `settings.json`:
 
@@ -155,7 +177,32 @@ python3 teamctl.py call team_status '{"refresh_remote":true}'
 
 Use only hosts present in your settings. Registration appends one marked block, backs up the original config and preserves existing model/provider settings. It refuses a second `atlas_team` registration. If that registration already points to a working bridge, keep using that checkout; moving to this repository is a separate migration.
 
-Check that Codex exposes `team_dispatch` and `team_interrupt` with a `host` argument. If this chat already has them, no refresh is needed. Otherwise quit and reopen the desktop app, then check the tools again. This refresh is separate from remote-server lifecycle. CLI calls are available immediately.
+On its first startup the bridge creates the coordination and memory tables in
+`.state/team.sqlite3`. A fresh installation starts with no learned knowledge.
+Check `team_status` reports `unit_memory.version: 1` and `scope: "project"`.
+Check that Codex exposes `team_dispatch` and `team_interrupt` with a `host`
+argument, plus `team_checkpoint_put`, `team_memory_search`, `team_memory_context`
+and `team_memory_review`. The laptop adapter exposes 19 tools; remote worker
+adapters expose 16, omitting dispatch, interrupt and memory review. MCP server
+version is `0.3.0`; it is separate from the pinned Codex version.
+
+If the current chat already exposes the new tools, no refresh is needed.
+Otherwise reload the chat/client and verify discovery again. Adapter discovery
+refresh is separate from bridge restart and remote-server lifecycle. CLI calls
+are available immediately after the bridge is upgraded. Native Codex memory
+flags and hooks do not need enabling.
+
+Verify deployed tools and SSH forwarding without model calls, using only your
+configured hosts and a fresh run ID each time:
+
+```sh
+python3 tests/memory_smoke.py YOUR-UNIQUE-MEMORY-ID --host dell1 --host dell2 --host spark1
+```
+
+Require `success: true` and inspect `.state/YOUR-UNIQUE-MEMORY-ID-memory-smoke.json`.
+The test creates labeled checkpoints/evidence, verifies candidate exclusion and
+reviewed cross-host recall, and retires its knowledge fixture at the end. It
+leaves auditable test records in the database; it edits no research files.
 
 Run one explicitly bounded live validation per new host:
 
@@ -167,12 +214,60 @@ It uses the configured model/provider, performs a read-only Python computation, 
 
 ## Updating code or adding projects
 
-Before a code update, checkpoint active work and stop the bridge. Back up each remote's existing `code/` directory and the laptop source/settings/state. Then:
+### Upgrade to shared unit memory
+
+Use the checkout already registered with the laptop MCP server. This standalone
+repository is a separate distribution: creating a new clone, switching its
+branch, or running its tests does not migrate the existing installation. Do not
+run `register_local.py` again or start a second bridge against the same remote
+socket paths. A move to another checkout also needs an explicitly planned
+transfer of private settings, the current database and MCP registration.
+
+1. Save checkpoints and evidence, finish or explicitly reconcile active and
+   uncertain runs, and inspect all native children with
+   `team_status(refresh_remote=true)`. On an older bridge without checkpoint
+   tools, save recovery notes as artifacts and retain their run/revision IDs.
+   Stop the bridge before changing its source or remote adapters.
+2. Record the old source commit and preserve source/settings and each remote
+   `code/` directory. Make a consistent SQLite backup using the
+   [backup procedure](rollback.md#records-to-retain). Also retain remote Codex
+   session histories if a whole-installation recovery is required. Do not copy
+   a live database file without its WAL or overwrite existing backups.
+3. Update source in the registered checkout to a reviewed version containing
+   shared memory, including `atlas_cluster/memory.py`, both coordinator
+   instruction files and the new tests. Re-run the FTS5 check and test suite
+   above with the laptop bridge's Python interpreter. Preserve the standalone
+   deployment helper's layout, baseline and snapshot validation.
+4. Deploy matching adapters to every configured remote. For example:
 
 ```sh
+python3 provision.py --host dell1 --code-only
 python3 provision.py --host dell2 --code-only
+python3 provision.py --host spark1 --code-only
 ```
 
-Repeat for other intended hosts, restart the bridge and reconnect. Code-only deployment preserves remote config and research. Changing the pinned Codex version requires protocol/compatibility testing before updating the other hosts.
+5. Follow [Start](operations.md#start) from the registered checkout with the
+   current provider credential. Startup adds memory tables and an FTS5 index to
+   the existing database. Existing coordination records remain; earlier
+   artifacts are not automatically promoted into accepted knowledge. Confirm
+   memory status and tool discovery, then run the memory transport check above.
+6. Before resuming work, retrieve checkpoints and accepted memory, reconcile
+   expired claims and uncertain operations, and read unacknowledged messages.
+   Existing coordinator histories may retain older developer instructions;
+   include the current memory/checkpoint workflow in the next authorized task
+   prompt. New threads receive the updated `REMOTE_INSTRUCTIONS.md` automatically.
+
+`start` reports an already-running bridge without reloading its code. An actual
+stop/start is needed for this upgrade; reconnecting hosts alone is insufficient.
+Code-only deployment preserves remote configuration and research. The memory
+change needs no Codex binary or provider change. Updating those separately
+requires protocol/compatibility testing. For source rollback, follow
+[Roll back a memory upgrade](rollback.md#roll-back-a-memory-upgrade).
+
+### Add another project
 
 For another project, copy it to a separate remote folder, add its `source` and `remote_cwd` under each host's `projects`, add the trusted path in the remote Codex config, and restart affected services. Pass its project key to `team_dispatch`. Initial `provision.py` remains specific to the `atlas` snapshot key. Preserve each project's canonical laptop copy and review remote changes before importing them.
+
+Treat the project key as a stable memory namespace. Knowledge is shared across
+its runs and hosts; checkpoints are scoped by project, run and owner. Use a run
+ID for one project only. Renaming a key does not migrate its saved memory.

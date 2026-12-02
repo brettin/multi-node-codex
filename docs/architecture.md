@@ -30,6 +30,82 @@ Claims are atomic, exclusive and bounded to 1800 seconds. Completion requires th
 
 Disconnection marks affected active runs uncertain and never automatically repeats model work. Reconcile saved state/events before continuing. Laptop project files are canonical; remote snapshots can diverge and are not automatically synchronized.
 
+## Persistent unit memory
+
+The same laptop bridge owns project-scoped memory in `.state/team.sqlite3`.
+Remote adapters forward memory requests through the existing SSH Unix sockets;
+they do not open a remote database or require another service. SQLite FTS5 is
+required by the laptop's Python interpreter. Startup adds these structures to
+the existing coordination database:
+
+| Structure | Purpose |
+| --- | --- |
+| `memory_runs` | Bind each run ID to one project across all hosts |
+| `checkpoints` | Immutable progress revisions per `(project, run, owner)` |
+| `knowledge` | Immutable content and review revisions per `(project, memory_id)` |
+| `knowledge_search` | FTS5 index of latest knowledge revisions |
+
+Checkpoints capture goals, progress, decisions, blockers, next steps and optional
+pinned evidence. They survive shutdown, but saving them is cooperative: the
+bridge does not snapshot agent reasoning on each step or when `stop` is called.
+Retrieving a checkpoint does not restart a process or renew a task claim.
+
+Knowledge must cite existing artifact revisions from the same project. The
+bridge records their hashes; it does not verify the truth of the evidence or
+external material described in an artifact. A content write creates a
+`candidate`. Independent review can accept or reject a candidate; accepted
+knowledge can be retired. Every change creates a revision and requires the
+current `expected_revision`. Correcting accepted content creates a new candidate
+and immediately removes the old accepted revision from default recall until
+the correction is reviewed. Historical revisions remain retrievable.
+
+Revision writes, search-index changes, audit events and optional mailbox
+notifications commit in one transaction. Notifications carry revision
+references and require ordinary inbox polling and acknowledgement. They do not
+automatically wake another agent. The database has no automatic expiry or
+retention/deletion policy for memories.
+
+MCP server `0.3.0` adds eight tools:
+
+- `team_checkpoint_put`, `team_checkpoint_get`, `team_checkpoint_list`;
+- `team_memory_put`, `team_memory_review`, `team_memory_get`,
+  `team_memory_search`, `team_memory_context`.
+
+The laptop adapter exposes 19 tools. Remote worker adapters expose 16, omitting
+dispatch, interrupt and memory review. Acceptance requires a reviewer identity
+different from the author. These identities are trusted participant labels, not
+authenticated roles; hiding review from the worker adapter is a workflow
+boundary, not isolation from a malicious machine owner.
+
+## Retrieval and native Codex memory
+
+Before each new or resumed remote turn, dispatch retrieves a bounded packet of
+the current run's checkpoints and relevant accepted project knowledge. It
+records selected revisions and hashes in a `memory_context_loaded` event. The
+packet is participant data in the turn input, never developer instructions or
+new authorization. The laptop coordinator calls `team_memory_context` explicitly
+on start/resume, after compaction and at phase boundaries. Running agents must
+retrieve updates themselves; their context is not continuously synchronized.
+
+Default recall includes only the latest accepted revision of each memory.
+Search uses literal OR terms ranked by SQLite FTS5, without embeddings. Context
+selects at most eight memories and eight recent participant checkpoints, with
+the requesting owner's checkpoint preferred. Its default budget is 12,000
+characters, configurable from 2,048 to 24,000. Excerpts and omission counts
+indicate when full records or focused searches are needed.
+
+Checkpoint payloads and knowledge content are limited to 32 KiB each; evidence
+artifacts retain the 512 KiB limit. No automatic secret redaction, contradiction
+detection, semantic deduplication or guaranteed exhaustive recall is provided.
+See [Unit memory](../MEMORY.md) for schemas, review rules and retrieval limits.
+
+This service is implemented by the bridge and connected through MCP. Native
+Codex session histories, compaction and local memory files remain separate.
+No native memory flag, lifecycle hook, model-provider change or Codex binary
+upgrade is required. Existing histories are not automatically converted into
+reviewed knowledge. Preserve the laptop database and remote session histories
+according to the [backup and recovery guide](rollback.md).
+
 ## Credentials and sandboxing
 
 This distribution supports trusted users and machines under one operator. It does not authenticate mutually untrusted tenants or enforce per-agent identity isolation.
