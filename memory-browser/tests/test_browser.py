@@ -67,6 +67,24 @@ class BrowserTest(unittest.TestCase):
                                ('newhost:worker','newhost'), ('unqualified-worker','unknown')]:
             self.assertEqual(self.reader.host(identity), host)
 
+    def test_legacy_settings_host_attribution(self):
+        self.memory.checkpoint_put('atlas', 'run-one', 'remote-coordinator', 'Remote work', [])
+        settings = Path(self.temp.name) / 'settings.json'
+        for config, expected_host in [({}, 'dell1'), ({'host': 'spark1'}, 'spark1'),
+                                      ({'host': 'spark1', 'default_host': 'dell2'}, 'dell2')]:
+            with self.subTest(config=config):
+                settings.write_text(json.dumps(config))
+                reader = MemoryReader(self.path, settings)
+                listing = reader.listing({'type': 'checkpoint', 'host': expected_host})
+                self.assertEqual(listing['total'], 1)
+                self.assertEqual(listing['items'][0]['creator'], 'remote-coordinator')
+                detail = reader.detail({'type': 'checkpoint', 'project': 'atlas',
+                                        'run': 'run-one', 'id': 'remote-coordinator'})
+                self.assertEqual(detail['host'], expected_host)
+                hosts = {h['name']: h for h in reader.overview()['hosts']}
+                self.assertEqual(hosts[expected_host]['checkpoints'], 1)
+                self.assertEqual(hosts['laptop']['checkpoints'], 1)
+
     def test_paging_invalid_queries_and_empty_store(self):
         page = self.reader.listing({'page':'999', 'limit':'1'})
         self.assertEqual(page['page'], 1)

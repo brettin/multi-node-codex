@@ -23,7 +23,7 @@ class MemoryReader:
     def __init__(self, database, settings=None):
         self.database = Path(database).resolve()
         config = json.loads(Path(settings).read_text()) if settings and Path(settings).exists() else {}
-        self.default_host = config.get('default_host', 'dell1')
+        self.default_host = config.get('default_host', config.get('host', 'dell1'))
         self.hosts = list(dict.fromkeys(['laptop', *config.get('hosts', {}), self.default_host]))
 
     @contextmanager

@@ -6,7 +6,8 @@ const initial = new URLSearchParams(location.search);
 const state = Object.fromEntries(['project', 'host', 'agent', 'status', 'kind', 'run', 'q'].map(k => [k, initial.get(k) || '']));
 state.type = initial.get('type') === 'checkpoint' ? 'checkpoint' : 'memory';
 state.sort = ['created','updated','oldest','title'].includes(initial.get('sort')) ? initial.get('sort') : 'created';
-state.page = 1;
+const initialPage = Number(initial.get('page'));
+state.page = Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1;
 let overview, records = [], listRequest = 0, refreshRequest = 0, detailRequest = 0, activeDetail, searchTimer;
 const fullDate = timestamp => timestamp ? new Date(timestamp * 1000).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'medium'}) : '—';
 const dateParts = timestamp => {
