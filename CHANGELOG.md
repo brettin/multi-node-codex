@@ -1,5 +1,12 @@
 # Change log
 
+## 2026-12-05 — read-only memory browser
+
+- Ported the Memory Atlas browser from source commit `d079362` into the standalone distribution without changing bridge, MCP, remote-adapter or provisioning behavior.
+- Added a dependency-free, loopback-only browser for memories, participant checkpoints, revision provenance, creator/host attribution and hash-verified pinned evidence. It opens `.state/team.sqlite3` with SQLite read-only and query-only controls and exposes no mutation, review, deletion, dispatch or interrupt actions.
+- Added bundled static assets, macOS double-click startup, cross-platform CLI startup and documentation for alternate database/settings paths. The browser remains laptop-only and is not included in remote deployment archives.
+- Passed the 50 standalone bridge/deployment tests, seven isolated browser tests and JavaScript syntax validation. The tests use temporary state and make no model calls or live-memory writes.
+
 ## 2026-12-02 — persistent shared unit memory
 
 - Ported the shared-memory implementation from source commit `2e948c9` into this standalone distribution, preserving its provisioning, registration and rollback safeguards.

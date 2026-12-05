@@ -12,6 +12,7 @@ With the example three remote hosts and a separately configured 16-worker laptop
 | Start, check status, shut down, restart, refresh credentials | [Operations](docs/operations.md) |
 | Understand processes, communication and security boundaries | [Architecture](docs/architecture.md) |
 | Save checkpoints, review knowledge and recall it across runs | [Unit memory](MEMORY.md) |
+| Browse memory, checkpoints, revisions and pinned evidence | [Memory Atlas](memory-browser/README.md) |
 | Undo deployment, back up state and recover | [Rollback and recovery](docs/rollback.md) |
 | Direct the laptop coordinator | [Coordinator instructions](LAPTOP_COORDINATOR.md) |
 | Understand what changed in this distribution | [Change log](CHANGELOG.md) |
@@ -58,6 +59,15 @@ resuming work, the laptop coordinator retrieves `team_memory_context`. Remote
 dispatch supplies a bounded memory packet automatically. Before shutdown, each
 participant saves a checkpoint; `stop` does not create checkpoints itself.
 
+Browse the laptop's live memory database without modifying it:
+
+```sh
+python3 memory-browser/server.py --open
+```
+
+The browser is a loopback-only laptop utility. It is included in the Git
+checkout but is not copied to remote execution hosts by `provision.py`.
+
 ## Repository contents
 
 - `atlas_cluster/`: SSH App Server transport, multi-host routing, SQLite coordination, persistent unit memory and MCP adapter.
@@ -66,6 +76,7 @@ participant saves a checkpoint; `stop` does not create checkpoints itself.
 - `provision.py`: initial config/code/snapshot deployment or code-only updates.
 - `register_local.py`: exact, removable laptop MCP registration.
 - `rollback.py`, `admin/`: conservative uninstall and Ubuntu sandbox profile undo.
+- `memory-browser/`: dependency-free, read-only browser for memory and checkpoints.
 - `settings.example.json`, `examples/`: non-secret configuration and dispatch examples.
 - `tests/`: regression tests, a model-free memory transport check, and a separately invoked agent smoke test.
 
@@ -75,13 +86,18 @@ Copy `settings.example.json` to `settings.json` and edit it following the deploy
 
 ```sh
 python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s memory-browser/tests -v
 ```
 
 Tests cover cross-host routing, isolation, persistence, claims, artifact revisions,
 memory review/revision rules, recovery checkpoints, search, context budgets,
 conservative rollback and deployment input handling. The transport test opens a
 temporary Unix socket; the test environment must permit local sockets. It uses
-temporary state and makes no network or model calls.
+temporary state and makes no network or model calls. The browser tests also open
+a temporary loopback HTTP server and never write to the live database.
+Maintainers with Node.js installed can additionally validate the bundled client
+with `node --check memory-browser/static/app.js`; Node.js is not needed to run
+the browser.
 
 `tests/memory_smoke.py` verifies deployed memory tools and SSH tunnels without
 model calls. `tests/live_smoke.py` separately makes provider calls and spawns a

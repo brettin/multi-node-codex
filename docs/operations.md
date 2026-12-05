@@ -193,11 +193,12 @@ Run isolated tests before deployment:
 
 ```sh
 python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s memory-browser/tests -v
 ```
 
 These tests include a real temporary Unix-socket/MCP roundtrip and recovery
-after restarting the test bridge. They need local socket access and make no
-model or network calls.
+after restarting the test bridge. The browser suite opens a temporary loopback
+HTTP server. They need local socket access and make no model or network calls.
 
 ### Memory transport without model calls
 

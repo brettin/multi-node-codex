@@ -30,11 +30,12 @@ remote adapters forward requests to it. Use Python 3.11+ on each remote as befor
 ```sh
 python3 --version
 python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s memory-browser/tests -v
 cp settings.example.json settings.json
 ```
 
-Tests need permission to open a temporary Unix socket. They use isolated
-temporary databases and do not contact hosts or call a model.
+Tests need permission to open a temporary Unix socket and loopback HTTP server.
+They use isolated temporary databases and do not contact hosts or call a model.
 
 Edit `settings.json`:
 
