@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Explore the memories, agents, and hosts in your multi-node team.">
+  <title>Memory Atlas</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Memory Atlas home"><span class="brand-icon">m<span>·</span></span><span>Memory Atlas<small>TEAM KNOWLEDGE EXPLORER</small></span></a>
+    <div class="sidebar-label">WORKSPACE</div>
+    <label class="sr-only" for="project">Project</label><select id="project"><option value="">All projects</option></select>
+    <nav class="view-nav" aria-label="Record type">
+      <button class="nav-button selected" data-view="memory" aria-pressed="true"><span class="nav-symbol">▤</span>Memories<span class="nav-count" id="memory-count">—</span></button>
+      <button class="nav-button" data-view="checkpoint" aria-pressed="false"><span class="nav-symbol">◷</span>Checkpoints<span class="nav-count" id="checkpoint-count">—</span></button>
+    </nav>
+    <div class="sidebar-label host-label">CREATOR HOSTS</div>
+    <nav id="host-nav" class="host-nav" aria-label="Filter by creator host"></nav>
+    <p class="attribution">Host labels come from recorded agent identities.</p>
+    <div class="sidebar-footer"><span class="readonly-icon">◇</span><div>Read-only connection<small>Local team memory database</small></div></div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="breadcrumb">Team workspace<span>/</span><strong id="crumb">Memories</strong></div><div class="connection"><span id="connection-dot" class="connection-dot"></span><span id="connection-text">Connecting</span></div></header>
+    <div class="workspace">
+      <div class="page-heading"><div><p class="eyebrow">SHARED INTELLIGENCE</p><h1 id="page-title">Every memory. A clear origin.</h1><p id="page-description">Explore what your team remembers, who created it, and where it came from.</p></div><button id="refresh" class="button refresh"><span aria-hidden="true">↻</span> Refresh</button></div>
+      <div class="metrics" aria-label="Project totals">
+        <div class="metric"><span>Memories</span><strong id="total-memories">—</strong><small>Unique knowledge records</small></div>
+        <div class="metric"><span>Accepted</span><strong id="total-accepted">—</strong><small>Available for future recall</small></div>
+        <div class="metric"><span>Awaiting review</span><strong id="total-candidate">—</strong><small>Candidate memories</small></div>
+        <div class="metric"><span>Contributing agents</span><strong id="total-agents">—</strong><small>Memory & checkpoint creators</small></div>
+      </div>
+      <section class="explorer" aria-labelledby="records-title">
+        <div class="explorer-heading"><h2 id="records-title">Memory library</h2><span class="scope-tag" id="scope-tag">All hosts</span><label class="auto-refresh"><input id="auto-refresh" type="checkbox" checked> Auto-refresh · 10s</label></div>
+        <div class="search-row"><div class="search-wrap"><span aria-hidden="true">⌕</span><label class="sr-only" for="search">Search memories</label><input id="search" type="search" placeholder="Search content, titles, tags, or agent identities…" autocomplete="off"><kbd>/</kbd></div></div>
+        <div class="filters">
+          <div><label for="agent">Created by</label><select id="agent"><option value="">All agents</option></select></div>
+          <div><label for="status">Status</label><select id="status"></select></div>
+          <div id="kind-filter"><label for="kind">Kind</label><select id="kind"><option value="">All kinds</option><option value="finding">Finding</option><option value="decision">Decision</option><option value="procedure">Procedure</option><option value="failed_approach">Failed approach</option><option value="open_question">Open question</option></select></div>
+          <div class="run-filter"><label for="run">Origin run</label><select id="run"><option value="">All runs</option></select></div>
+          <div><label for="sort">Sort by</label><select id="sort"><option value="created">Newest created</option><option value="updated">Recently updated</option><option value="oldest">Oldest created</option><option value="title">Title A–Z</option></select></div>
+          <button id="clear" class="text-button">Reset</button>
+        </div>
+        <div id="error" class="error" role="alert" hidden></div>
+        <div class="results-heading"><span id="result-summary" aria-live="polite">Loading memories…</span><span id="synced-at"></span></div>
+        <div class="table-wrap"><table><thead><tr><th id="record-column">Memory</th><th>Created by / host</th><th>Status</th><th>Created</th></tr></thead><tbody id="records"></tbody></table></div>
+        <div id="empty" class="empty" hidden><div aria-hidden="true">⌕</div><h3>No matching records</h3><p>Try another search or reset your filters.</p><button id="empty-reset" class="button">Reset filters</button></div>
+        <footer class="pagination"><span id="page-info"></span><div><button class="button" id="previous">Previous</button><button class="button" id="next">Next</button></div></footer>
+      </section>
+      <footer class="workspace-footer"><span>Live from your laptop · No memory data leaves this app</span><span id="last-change"></span></footer>
+    </div>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <header class="detail-header"><span class="eyebrow">RECORD DETAILS</span><button class="icon-button" id="close-detail" aria-label="Close details">×</button></header>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

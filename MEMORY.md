@@ -16,7 +16,9 @@ require a new model provider, or require newer Codex lifecycle hooks.
 
 All layers persist in `.state/team.sqlite3`. No automatic expiry deletes memory.
 The new tables and SQLite FTS5 index are additive; existing coordination records
-are retained. The bridge alone opens the database, including on remote requests.
+are retained. The bridge owns all database writes, including on remote requests.
+The optional [Memory Atlas browser](memory-browser/README.md) opens a separate
+read-only connection for local inspection of memories, checkpoints and provenance.
 Back it up with SQLite's backup API, not by copying only a live WAL database file.
 Old history is not automatically converted into reviewed knowledge.
 
