@@ -22,7 +22,7 @@ With the example three remote hosts and a separately configured 16-worker laptop
 - Laptop: macOS or Linux, Python 3.11+ with SQLite FTS5, OpenSSH with Unix-socket forwarding, and a configured Codex installation. The deployment guide includes an FTS5 check.
 - Remote: Linux, Python 3.11+, OpenSSH server and a working Codex sandbox. Live validation used Ubuntu 24.04 on ARM64.
 - Codex: **0.166.0-alpha.6**, pinned because the experimental App Server protocol can change.
-- Provider: **AmSC MAG**, with `AMSC_TOKEN` supplied in the laptop bridge's environment, and a local `~/.codex/mag-models.json` catalog. This distribution provisions that provider; other authentication/provider arrangements need adaptation.
+- Provider: **AmSC MAG** by default, or **ALCF Minerva (experimental)**. A bridge uses one provider across its hosts. See [Select a provider](docs/deployment.md#select-a-provider) for credentials and model catalogs.
 - Initial snapshot key: `atlas`. It can point to your chosen project folder. Initial deployment uses the documented standard home-relative layout. Additional projects can be configured afterwards.
 
 No Python packages need installing: runtime and tests use the standard library. No cloud scheduler, PBS or Slurm integration is included. The bridge does not run at login and starts no research automatically.
@@ -77,10 +77,10 @@ checkout but is not copied to remote execution hosts by `provision.py`.
 - `register_local.py`: exact, removable laptop MCP registration.
 - `rollback.py`, `admin/`: conservative uninstall and Ubuntu sandbox profile undo.
 - `memory-browser/`: dependency-free, read-only browser for memory and checkpoints.
-- `settings.example.json`, `examples/`: non-secret configuration and dispatch examples.
+- [MAG settings](settings.example.json), [ALCF settings](settings.alcf.example.json), and `examples/`: non-secret configuration and dispatch examples.
 - `tests/`: regression tests, a model-free memory transport check, and a separately invoked agent smoke test.
 
-Copy `settings.example.json` to `settings.json` and edit it following the deployment guide. `settings.json`, `.state/`, credentials and local environment files are ignored by Git. Private runtime state and project snapshots are not distributed.
+Copy the chosen settings example to `settings.json` and edit it following the deployment guide. Keep active settings, local runbooks, model catalogs, credentials, and private runtime state out of Git. Project snapshots are not distributed.
 
 ## Validation
 

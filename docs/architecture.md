@@ -13,7 +13,7 @@ flowchart LR
 
 1. The laptop Codex client launches `teamctl.py mcp` as an adapter forwarding tool requests to a private local Unix socket.
 2. `teamctl.py serve` is the manually started laptop bridge. It owns SQLite coordination state and one SSH connection per configured host.
-3. SSH invokes `remote_launch.py`. The bridge sends a one-line credential envelope through encrypted stdin; the launcher sets `AMSC_TOKEN` and replaces itself with `~/.local/bin/codex app-server --stdio`.
+3. SSH invokes `remote_launch.py`. The bridge sends a one-line credential envelope through encrypted stdin. The launcher clears the known provider credential variables, sets only the selected one, and replaces itself with `~/.local/bin/codex app-server --stdio`. A legacy envelope without a credential variable name selects MAG.
 4. Remote coordinators create native subagents. Their MCP adapter reaches the laptop store through a reverse-forwarded private Unix socket.
 
 No TCP listener is opened by the bridge. Connecting starts no model work. The bridge is independent of the desktop app's managed app-server daemon and is not a login service.
@@ -110,7 +110,13 @@ according to the [backup and recovery guide](rollback.md).
 
 This distribution supports trusted users and machines under one operator. It does not authenticate mutually untrusted tenants or enforce per-agent identity isolation.
 
-The provider token travels through SSH stdin into the remote app-server environment. The bridge does not write it into a file or arguments. Remote shell snapshots and login shells are disabled; native shell commands inherit core variables and explicitly exclude `AMSC_TOKEN`. Sufficiently privileged remote processes can still access the token. Keep runtime records and credentials private.
+The provider token travels through SSH stdin into the remote app-server
+environment. The bridge does not write it into a file or arguments, and
+removes both known provider tokens from its SSH subprocess environment.
+Generated worker configs disable shell snapshots and login shells and
+explicitly exclude `AMSC_TOKEN` and `ALCF_TOKEN` from native shell commands.
+Sufficiently privileged remote processes can still access the token. Keep
+runtime records and credentials private.
 
 Native execution uses `workspace-write`; network access is enabled for authorized work. Internal MCP tools are preapproved for coordination. Unsupported interactive command/file approval and user-input prompts are declined and recorded; agents must report blocks.
 
@@ -118,4 +124,7 @@ Ubuntu namespace restrictions remain enabled. The optional administrator script 
 
 ## Compatibility
 
-The implementation is pinned to Codex 0.166.0-alpha.6 and MAG. Direct SSH is implemented; PBS/Slurm allocation is not. Extra hosts do not expand provider quotas or run the language model locally. Protocol/provider upgrades require review and bounded compatibility tests.
+The implementation is pinned to Codex 0.166.0-alpha.6. MAG remains the
+default, and ALCF Minerva is experimental pending bounded validation on the
+pinned release. Direct SSH is implemented; PBS/Slurm allocation is not.
+Extra hosts do not expand provider quotas or run the language model locally.

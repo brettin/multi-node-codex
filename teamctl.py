@@ -69,7 +69,10 @@ def main():
         try:
             print(json.dumps(invoke('team_status',{}),indent=2));return
         except RuntimeError: pass
-        if not os.environ.get('AMSC_TOKEN'): raise RuntimeError('AMSC_TOKEN is not available in this shell; no credential is saved by the bridge.')
+        from atlas_cluster.settings import load_settings
+        credential_env = load_settings(ROOT)['credential_env']
+        if not os.environ.get(credential_env):
+            raise RuntimeError(f'{credential_env} is not available in this shell; no credential is saved by the bridge.')
         state = ROOT/'.state';state.mkdir(mode=0o700,exist_ok=True)
         os.umask(0o077)
         with open(state/'bridge.log','a') as log:
