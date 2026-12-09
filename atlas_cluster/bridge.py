@@ -191,7 +191,7 @@ class Bridge:
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         try:
-            self.connection.settimeout(65)
+            self.connection.settimeout(960)
             raw = self.rfile.readline(1048577)
             if len(raw) > 1048576: raise ValueError('Request exceeds 1 MiB')
             request = json.loads(raw)
@@ -205,6 +205,7 @@ class Handler(socketserver.StreamRequestHandler):
 
 class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
+    request_queue_size = 128
 
 
 def serve():

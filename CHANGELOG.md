@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-09 — bridge transport reliability
+
+- Raised the requested listener backlog to 128 and added bounded retries for transient connection failures. No request is replayed after sending begins.
+- Raised socket I/O timeouts to 900 seconds on the adapter and 960 seconds on the handler. New laptop and remote MCP registrations use a 1,020-second tool timeout; [existing registrations need a separate update](docs/deployment.md#upgrade-the-bridge-transport-on-an-existing-installation).
+- Offline tests cover a burst of 64 pending Unix-socket connections, retry limits, and a committed task claim whose reply is lost. These tests do not establish throughput over SSH or validate a live 64-worker run.
+
 ## 2026-12-05 — read-only memory browser
 
 - Ported the Memory Atlas browser from source commit `d079362` into the standalone distribution without changing bridge, MCP, remote-adapter or provisioning behavior.

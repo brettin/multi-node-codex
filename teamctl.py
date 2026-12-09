@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """CLI and MCP entry point. Run `python3 teamctl.py --help`."""
 import argparse
+import errno
 import json
 import os
+import random
 import signal
 import socket
 import subprocess
@@ -13,12 +15,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
-def call(socket_path, action, args):
-    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:
-        sock.settimeout(60)
-        try: sock.connect(str(socket_path))
+def connect_socket(socket_path):
+    transient = {errno.EAGAIN, errno.ECONNREFUSED, errno.ECONNRESET, errno.ETIMEDOUT}
+    attempt = 1
+    while True:
+        sock = socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+        try:
+            sock.settimeout(1)
+            sock.connect(str(socket_path))
+            return sock
         except OSError as exc:
-            raise RuntimeError('Bridge unavailable. On the laptop run: python3 teamctl.py start. Check SSH and MAG environment.') from exc
+            sock.close()
+            if attempt == 5 or (exc.errno not in transient and not isinstance(exc, TimeoutError)):
+                raise RuntimeError(f'Bridge unavailable: {exc}. Check the laptop bridge and SSH forwarding.') from exc
+            delay = 0.05 * 2**(attempt-1)
+            time.sleep(random.uniform(delay/2, delay))
+            attempt += 1
+
+
+def call(socket_path, action, args):
+    # Once transmission starts, retrying could repeat a claim or dispatch.
+    with connect_socket(socket_path) as sock:
+        sock.settimeout(900)
         sock.sendall((json.dumps({'action':action,'args':args})+'\n').encode())
         with sock.makefile('rb') as stream:
             line = stream.readline(8388609)

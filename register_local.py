@@ -24,7 +24,7 @@ def main():
     block += '[mcp_servers.atlas_team]\n'
     block += 'command = '+json.dumps(sys.executable)+'\n'
     block += 'args = '+json.dumps([str(ROOT/'teamctl.py'),'mcp'])+'\n'
-    block += 'default_tools_approval_mode = "approve"\nstartup_timeout_sec = 15\ntool_timeout_sec = 60\n'
+    block += 'default_tools_approval_mode = "approve"\nstartup_timeout_sec = 15\ntool_timeout_sec = 1020\n'
     block += '# END MULTI-NODE CODEX BRIDGE\n'
     updated = original+block
     tomllib.loads(updated)

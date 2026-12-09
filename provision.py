@@ -79,7 +79,7 @@ command = "/usr/bin/python3"
 args = ["{root}/code/teamctl.py", "--socket", "{root}/bridge.sock", "mcp", "--worker"]
 default_tools_approval_mode = "approve"
 startup_timeout_sec = 15
-tool_timeout_sec = 60
+tool_timeout_sec = 1020
 '''
 
 
