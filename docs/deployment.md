@@ -2,11 +2,36 @@
 
 This workflow provisions new remote installations without replacing existing ones. For the already-running dell1/dell2/spark1 installation, use its existing checkout and operations guide; do not register a second bridge against the same hosts or sockets.
 
+## Select a provider
+
+| Profile | Settings example | Startup environment | Local catalog |
+| --- | --- | --- | --- |
+| AmSC MAG (default) | [MAG](../settings.example.json) | `AMSC_TOKEN` | `~/.codex/mag-models.json` |
+| ALCF Minerva (experimental) | [ALCF](../settings.alcf.example.json) | `ALCF_TOKEN` | `~/.codex/alcf-models.json` |
+
+Use the same provider on the laptop and all configured hosts. The bridge
+selects it from `settings.json`, not from whichever tokens are present or
+from the laptop's Codex config. If `credential_env` is supplied, it must
+match the selected provider. Hosts cannot override either selection.
+
+Supply the model catalog locally; no catalogs or credentials are included
+in this repository. Configure laptop Codex separately with the matching
+provider, model, catalog path, and shell filters for both credential variable
+names. For ALCF, obtain an inference credential using the
+[ALCF instructions](https://docs.alcf.anl.gov/services/inference-endpoints/api/).
+The ALCF example selects Ergo on Minerva, with a 1,048,576-token context
+window and no reasoning-effort override or MAG routing header. End-to-end
+ALCF coordinator and worker execution has not been validated on the pinned
+remote Codex release in this distribution; see [live validation](operations.md#agent-execution-with-model-calls).
+
 ## 1. Prepare the laptop
 
 Clone this repository into its permanent location. MCP registration records absolute paths, so moving the checkout later requires updating the registration.
 
-Install Python 3.11+ with SQLite FTS5 and Git, have Codex configured for MAG, and confirm that `~/.codex/config.toml` and `~/.codex/mag-models.json` exist. Supply `AMSC_TOKEN` through your established authentication mechanism. Do not put its value in this repository, command arguments or a dispatch file.
+Install Python 3.11+ with SQLite FTS5 and Git. Configure Codex and confirm that
+`~/.codex/config.toml` and the selected model catalog exist. Obtain the
+matching credential through your provider's authentication mechanism. Do not
+put its value in this repository, command arguments or a dispatch file.
 
 Verify FTS5 using the same Python interpreter that will run the laptop bridge:
 
@@ -31,6 +56,7 @@ remote adapters forward requests to it. Use Python 3.11+ on each remote as befor
 python3 --version
 python3 -m unittest discover -s tests -v
 python3 -m unittest discover -s memory-browser/tests -v
+# For ALCF, use settings.alcf.example.json as the source instead.
 cp settings.example.json settings.json
 ```
 
@@ -43,7 +69,7 @@ Edit `settings.json`:
 - Replace `/ABSOLUTE/PATH/TO/PROJECT` with the canonical laptop project folder.
 - Keep, remove or add host entries using existing SSH aliases. Set `default_host` to one of them.
 - Keep the initial remote layout at `REMOTE_HOME/.local/share/atlas-codex`, the launcher at `REMOTE_HOME/.local/bin/codex`, and the `atlas` snapshot at `REMOTE_HOME/.local/share/atlas-codex/projects/atlas`. The helper validates these paths.
-- Preserve `provider: mag` and `credential_env: AMSC_TOKEN` for this distribution.
+- Keep the provider and credential variable consistent with the chosen example.
 
 Configure the laptop's native worker limit separately in your existing Codex setup. Remote configs created here set `agents.max_concurrent_threads_per_session = 16`. Do not enlarge limits by launching extra independent coordinators on a host.
 
@@ -112,11 +138,17 @@ python3 provision.py --host "$DEPLOY_HOST" \
 This refuses an existing project snapshot or remote `config.toml`, checks every source hash again, and deploys:
 
 - the bridge code under `~/.local/share/atlas-codex/code/`;
-- a minimal `~/.codex/config.toml` and your model catalog;
+- a minimal `~/.codex/config.toml` and only the selected provider's model catalog;
 - the project snapshot and its hash manifest;
 - the original per-host baseline for rollback.
 
-The deployment archive contains no provider token. Its hash and result are recorded in `.state/deployment-HOST.json`. Retain this receipt with the original manifest. If copying fails partway through, inspect the receipt/remote files and archive the partial installation before retrying; do not overwrite the original baseline.
+The generated config names the provider's credential variable but contains no
+token. Use a catalog without credentials. Both profiles exclude the two
+provider credential variables from native shell tools and give the MCP worker
+a 1,020-second tool timeout. The archive hash and result are recorded in
+`.state/deployment-HOST.json`. Retain this receipt with the original manifest.
+If copying fails partway through, inspect the receipt/remote files and archive
+the partial installation before retrying; do not overwrite the original baseline.
 
 Verify snapshot hashes from the laptop:
 
@@ -214,6 +246,32 @@ python3 tests/live_smoke.py YOUR-UNIQUE-SMOKE-ID --host dell2 --compute
 It uses the configured model/provider, performs a read-only Python computation, and launches one native worker. Check the resulting `.state/YOUR-UNIQUE-SMOKE-ID-dell2-report.json` and `team_status`. Do not claim full-capacity validation from this small smoke test.
 
 ## Updating code or adding projects
+
+### Switch an existing installation to another provider
+
+Switch manually from the registered checkout. Keep private, known-good
+copies of the bridge settings and each machine's Codex config. Laptop and
+remote configs are not interchangeable: the remote MCP registration runs in
+worker mode with its forwarded socket path.
+
+1. Finish or checkpoint active work between runs. Stop the bridge and stop
+   affected Codex clients and any separately managed laptop App Server.
+2. Before selecting ALCF, update the bridge source and **every** remote
+   launcher with `python3 provision.py --host HOST --code-only`. An old
+   launcher always assigns the bootstrap credential to the MAG variable.
+   Code-only updates do not rewrite config or copy catalogs; retain any
+   local provider-specific changes before updating the launcher code.
+3. Select the matching local bridge settings and Codex configs on all hosts.
+   Verify the catalog on each machine, keep both token filters, and keep
+   `tool_timeout_sec = 1020` in both providers' MCP registrations. If using
+   symlinks, replace only known links after verifying the target files exist.
+   Do not rerun initial provisioning or registration to switch providers.
+4. Load the selected credential in your shell and follow
+   [Start](operations.md#start) to start the bridge and reconnect the remotes.
+   Reload the laptop Codex client or separate App Server so it uses the new
+   config and credential; a bridge restart does not reload it. Validate in a
+   fresh run. Preserve existing histories and do not assume that turns from
+   one provider can be resumed on another.
 
 ### Upgrade the bridge transport on an existing installation
 

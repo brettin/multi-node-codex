@@ -1,5 +1,11 @@
 # Change log
 
+## 2026-12-09 — provider profiles
+
+- Kept AmSC MAG as the default and added opt-in, experimental ALCF Minerva support. The bridge validates one provider across its hosts and passes only the selected credential over SSH stdin. Legacy MAG bootstrap still works.
+- Fresh provisioning generates the selected provider's worker config and packages only its catalog. Both profiles exclude both credential variables and keep the 1,020-second MCP tool timeout. Code-only updates leave configs and catalogs alone.
+- Added sanitized settings examples and a manual switching procedure for existing installations. ALCF live coordinator/worker validation on the pinned Codex version is still pending.
+
 ## 2026-12-09 — bridge transport reliability
 
 - Raised the requested listener backlog to 128 and added bounded retries for transient connection failures. No request is replayed after sending begins.

@@ -1,6 +1,7 @@
 """Resolve host-specific settings while accepting the original dell1 layout."""
 import json
 from pathlib import Path
+from .providers import provider_for
 from .store import name
 
 
@@ -12,7 +13,14 @@ def load_settings(root):
     if default not in settings['hosts']:
         raise ValueError('default_host must be configured in hosts')
     settings['default_host'] = default
-    for host in settings['hosts']: name(host)
+    provider = provider_for(settings)
+    settings['provider'] = provider.key
+    settings['credential_env'] = provider.credential_env
+    for host, overrides in settings['hosts'].items():
+        name(host)
+        if (overrides.get('provider', provider.key) != provider.key or
+                overrides.get('credential_env', provider.credential_env) != provider.credential_env):
+            raise ValueError(f'{host}: provider and credential_env must match the bridge')
     return settings
 
 

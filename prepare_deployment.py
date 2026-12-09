@@ -48,8 +48,6 @@ def validate_layout(settings, remote_home):
         if settings[key]!=value: raise ValueError(f'{key} must be {value} for this provisioning workflow')
     if settings['projects']['atlas']['remote_cwd']!=str(root/'projects/atlas'):
         raise ValueError('The initial atlas snapshot must use REMOTE_HOME/.local/share/atlas-codex/projects/atlas')
-    if settings['provider']!='mag' or settings['credential_env']!='AMSC_TOKEN':
-        raise ValueError('This distribution provisions the MAG provider using AMSC_TOKEN')
 
 
 def main():
