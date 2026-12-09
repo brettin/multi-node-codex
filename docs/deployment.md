@@ -215,6 +215,51 @@ It uses the configured model/provider, performs a read-only Python computation, 
 
 ## Updating code or adding projects
 
+### Upgrade the bridge transport on an existing installation
+
+The laptop listener now requests a backlog of 128 connections (subject to the
+OS limit). Adapters make at most five one-second connection attempts, with
+jittered backoff on transient errors. They never replay a request once sending
+starts. If a claim's reply is lost, check `team_status` for that run and
+reconcile its owner, revision and expiry before trying again.
+
+1. Schedule the upgrade between runs. Reconcile outstanding work, then stop
+   the bridge from its registered checkout. Keep private backups of the old
+   source, remote adapters, and each host's active Codex config. On the laptop
+   also retain the original `.state/local-config.block` for rollback.
+2. Update the registered checkout and deploy its adapters with
+   `python3 provision.py --host HOST --code-only` for each configured host.
+   **Code-only deployment preserves remote TOML, but replaces adapter and
+   launcher code.** If the installation has provider-specific changes, port
+   just the transport changes into its own source first; do not deploy an
+   unmodified standalone archive over it. No provider switch is required.
+3. **Existing MCP registrations keep their old timeout.** On the laptop and
+   each remote, inspect `[mcp_servers.atlas_team]` in the active Codex config
+   (normally `~/.codex/config.toml`). Record the previous value and change
+   only `tool_timeout_sec` to `1020`; keep the command, arguments, provider
+   settings and startup timeout intact. Do not rerun initial provisioning
+   or `register_local.py`. With the default config path, verify on each host:
+
+   ```sh
+   python3 -c 'import pathlib,tomllib; print(tomllib.loads((pathlib.Path.home()/".codex/config.toml").read_text())["mcp_servers"]["atlas_team"]["tool_timeout_sec"])'
+   ```
+
+   Expect `1020`. This is the outer MCP call limit. The adapter's 900-second
+   and handler's 960-second timeouts apply to socket I/O, not total bridge
+   execution time.
+4. Start the bridge and reconnect the remotes from the registered checkout.
+   Reload the affected Codex clients so they launch fresh adapters and reread
+   their MCP settings. Check `team_status` through MCP, not just the CLI. The
+   [model-free transport smoke check](#6-register-the-laptop-mcp-server-and-validate)
+   verifies connectivity; it does not establish full worker throughput.
+
+To undo the upgrade, stop between runs, restore the prior code and individual
+timeout settings, then restart and reconnect. Before an automated full
+uninstall, restore the laptop registration line exactly as originally recorded
+(including formatting); rollback matches the saved block byte for byte.
+Do not overwrite subsequent unrelated config edits or modify the rollback
+record to force a match.
+
 ### Upgrade to shared unit memory
 
 Use the checkout already registered with the laptop MCP server. This standalone
