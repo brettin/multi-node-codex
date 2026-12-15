@@ -22,7 +22,7 @@ class MemoryTransportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/'.state').mkdir()
-            (root/'settings.json').write_text(json.dumps({'default_host':'dell1','model':'m','provider':'p',
+            (root/'settings.json').write_text(json.dumps({'default_host':'dell1','model':'m',
                 'hosts':{h:{'projects':{'atlas':{'remote_cwd':'/tmp/project'}}}
                          for h in ('dell1','dell2','spark1')}}))
             socket = root/'bridge.sock'

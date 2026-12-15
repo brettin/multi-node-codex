@@ -1,13 +1,19 @@
+import io
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from atlas_cluster import remote_launch
 from atlas_cluster.bridge import Bridge
+from atlas_cluster.settings import load_settings
 from atlas_cluster.store import Store
 from atlas_cluster.protocol import Remote
 from rollback import remaining_settings
@@ -19,7 +25,7 @@ class MultiHostTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root/'.state').mkdir()
         hosts = {h:{'remote_root':'/tmp/setup','projects':{'atlas':{'remote_cwd':'/tmp/project'}}} for h in ('dell1','dell2','spark1')}
-        (self.root/'settings.json').write_text(json.dumps({'default_host':'dell1','model':'m','provider':'p','hosts':hosts}))
+        (self.root/'settings.json').write_text(json.dumps({'default_host':'dell1','model':'m','hosts':hosts}))
         (self.root/'REMOTE_INSTRUCTIONS.md').write_text('Bounded work')
         self.bridge = Bridge(self.root)
         for h in hosts:
@@ -110,6 +116,76 @@ class MultiHostTests(unittest.TestCase):
     def test_unknown_host_rejected_before_any_remote_call(self):
         with self.assertRaises(ValueError):self.bridge.dispatch('r','work',host='unknown')
         for remote in self.bridge.remotes.values():remote.connect.assert_not_called()
+
+    def test_provider_configuration_rejects_unknown_or_conflicting_selection(self):
+        for top, override, error in (
+            ({'provider':'unknown'}, {}, 'Unsupported provider'),
+            ({'credential_env':'UNRELATED_VARIABLE'}, {}, 'requires credential_env=ALCF_TOKEN'),
+            ({}, {'credential_env':'AMSC_TOKEN'}, 'dell2: provider and credential_env'),
+            ({}, {'provider':'mag'}, 'dell2: provider and credential_env'),
+        ):
+            with self.subTest(top=top, override=override):
+                settings = {'default_host':'dell1','provider':'alcf','hosts':{'dell1':{}, 'dell2':override}, **top}
+                (self.root/'settings.json').write_text(json.dumps(settings))
+                with self.assertRaisesRegex(ValueError, error):
+                    load_settings(self.root)
+
+    def test_dispatch_uses_the_selected_provider_and_model(self):
+        settings = {**self.bridge.settings, 'provider':'alcf','credential_env':'ALCF_TOKEN','model':'ergo'}
+        (self.root/'settings.json').write_text(json.dumps(settings))
+        remote = self.bridge.remotes['dell2']
+        bridge = Bridge(self.root)
+        bridge.remotes['dell2'] = remote
+        bridge.dispatch('provider-check','work',host='dell2')
+        method, params = remote.request.call_args_list[0].args
+        self.assertEqual((method, params['modelProvider'], params['model']), ('thread/start','alcf','ergo'))
+
+    def test_connect_sends_only_selected_credential_and_preserves_legacy_mag(self):
+        for provider, key, envelope in (
+            ('mag', 'AMSC_TOKEN', {'credential':'fake-mag'}),
+            ('alcf', 'ALCF_TOKEN', {'credential':'fake-alcf','credential_env':'ALCF_TOKEN'}),
+        ):
+            with self.subTest(provider=provider):
+                remote = Remote({'provider':provider,'remote_root':'/tmp/setup','host':'dell2'},
+                                self.root/'socket',self.root,self.bridge.store)
+                remote.request = Mock()
+                process = Mock()
+                process.poll.return_value = None
+                process.stdin = io.BytesIO()
+                env = {'AMSC_TOKEN':'fake-mag','ALCF_TOKEN':'fake-alcf','SSH_AUTH_SOCK':'/tmp/fixture'}
+                with patch.dict(os.environ, env, clear=True), \
+                     patch.object(remote_launch.os, 'execv') as execute, \
+                     patch('atlas_cluster.protocol.subprocess.run') as ssh, \
+                     patch('atlas_cluster.protocol.subprocess.Popen', return_value=process) as launch, \
+                     patch('atlas_cluster.protocol.threading.Thread'):
+                    with patch.dict(os.environ):
+                        del os.environ[key]
+                        with self.assertRaisesRegex(RuntimeError, key+' is absent'):
+                            remote.connect()
+                        ssh.assert_not_called()
+                        launch.assert_not_called()
+                    remote.connect()
+                    self.assertEqual(json.loads(process.stdin.getvalue().splitlines()[0]), envelope)
+                    for call in [*ssh.call_args_list, launch.call_args]:
+                        self.assertEqual(call.kwargs['env'], {'SSH_AUTH_SOCK':'/tmp/fixture'})
+
+                    incoming = iter(bytes([value]) for value in
+                                    process.stdin.getvalue().splitlines(keepends=True)[0]+b'next protocol line\n')
+                    with patch.object(remote_launch.os, 'read', side_effect=lambda *_:next(incoming)):
+                        remote_launch.main()
+                    self.assertEqual(next(incoming), b'n')
+                    self.assertEqual({k:v for k,v in os.environ.items() if k in ('AMSC_TOKEN','ALCF_TOKEN')},
+                                     {key:envelope['credential']})
+                    self.assertEqual(execute.call_args.args[1][1:], ['app-server','--stdio'])
+
+    def test_launcher_from_deployed_script_rejects_unrecognized_credential(self):
+        launcher = Path(remote_launch.__file__)
+        result = subprocess.run([sys.executable,'-B',str(launcher)], cwd=self.root,
+                                input='{"credential_env":"UNRELATED_VARIABLE","credential":"synthetic"}\n',
+                                env={'HOME':str(self.root)}, capture_output=True,text=True,timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Unsupported provider credential environment variable',result.stderr)
+        self.assertNotIn('synthetic',result.stderr)
 
     def test_targeted_rollback_keeps_original_host_and_settings(self):
         old = self.bridge.settings

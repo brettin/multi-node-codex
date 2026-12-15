@@ -1,4 +1,8 @@
 settings.json
+settings.json.*
+settings.*.json
+!settings.example.json
+!settings.alcf.example.json
 .state/
 __pycache__/
 *.pyc

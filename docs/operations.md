@@ -4,7 +4,9 @@ Run commands from the checkout registered with the laptop's `atlas_team` MCP ser
 
 ## Start
 
-Use a laptop shell with the current `AMSC_TOKEN` from your established authentication mechanism:
+Use a laptop shell with the current credential for the
+[selected provider](deployment.md#select-a-provider), supplied through
+your established authentication mechanism:
 
 ```sh
 python3 teamctl.py start
@@ -147,6 +149,7 @@ python3 teamctl.py call team_status '{"refresh_remote":true}'
 ```
 
 Restarting is required to replace the bridge's inherited token. Reconnecting only the remote servers does not load a changed token from your current shell into an already-running bridge.
+For a provider change, follow the [manual switch procedure](deployment.md#switch-an-existing-installation-to-another-provider) before restarting.
 
 Verify memory status after restart, retrieve the same run's context/checkpoints,
 and reconcile task/host state before dispatching further work. Reopening the
@@ -236,4 +239,10 @@ python3 tests/live_smoke.py UNIQUE-SHARED-ID --host dell2 --peer spark1 --comput
 python3 tests/live_smoke.py UNIQUE-SHARED-ID --host spark1 --peer dell2 --compute
 ```
 
-Each launches one coordinator and one worker. Reports are `.state/RUN-HOST-report.json`. These tests verify native shell credential exclusion, steering, claims, artifact revisions and direct peer exchange; they do not benchmark 64-worker capacity. A timed-out test interrupts its coordinator and requires inspection of remaining child state.
+Each launches one coordinator and one worker. With `--compute`, require
+both participants to confirm that their own native shell sees neither
+provider credential variable, without printing any values. Reports are
+`.state/RUN-HOST-report.json`. These tests check credential exclusion,
+steering, claims and artifact revisions; the two-host variant also checks
+peer exchange. They do not benchmark 64-worker capacity. A timed-out test
+interrupts its coordinator and requires inspection of remaining child state.

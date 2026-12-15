@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import tarfile
 from pathlib import Path, PurePosixPath
+from atlas_cluster.providers import CREDENTIAL_ENVS, provider_for
 from atlas_cluster.settings import load_settings, for_host
 from prepare_deployment import validate_layout
 
@@ -37,12 +38,18 @@ def snapshot_file(source, row):
 def remote_config(settings):
     root = settings['remote_root']
     home = str(Path(settings['remote_codex']).parents[2])
+    provider = provider_for(settings)
+    effort = f'model_reasoning_effort = {json.dumps(provider.reasoning_effort)}\n' if provider.reasoning_effort else ''
+    filters = '\n'.join(f'{json.dumps(key)} = "exclude"' for key in CREDENTIAL_ENVS)
+    header = ''
+    if provider.routing_header:
+        key, value = provider.routing_header
+        header = f'http_headers = {{ {json.dumps(key)} = {json.dumps(value)} }}\n'
     return f'''allow_login_shell = false
 model = {json.dumps(settings['model'])}
-model_reasoning_effort = "high"
-model_context_window = 272000
-model_provider = "mag"
-model_catalog_json = "{home}/.codex/mag-models.json"
+{effort}model_context_window = {provider.context_window}
+model_provider = "{provider.key}"
+model_catalog_json = {json.dumps(f"{home}/.codex/{provider.catalog}")}
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 
@@ -57,17 +64,16 @@ inherit = "core"
 ignore_default_excludes = false
 
 [shell_environment_policy.filters]
-"AMSC_TOKEN" = "exclude"
+{filters}
 
-[model_providers.mag]
+[model_providers.{provider.key}]
 requires_openai_auth = false
-name = "AmSC MAG"
-base_url = "https://mag.genesis.americansciencecloud.org/v1"
-env_key = "AMSC_TOKEN"
+name = "{provider.name}"
+base_url = "{provider.url}"
+env_key = "{provider.credential_env}"
 wire_api = "responses"
 supports_websockets = false
-http_headers = {{ "X-AmSC-MAG-Provider" = "openai" }}
-
+{header}
 [sandbox_workspace_write]
 network_access = true
 
@@ -94,8 +100,14 @@ def main():
     validate_layout(settings,str(Path(settings['remote_codex']).parents[2]))
     (ROOT/'.state').mkdir(mode=0o700,exist_ok=True)
     remote_root = settings['remote_root']
-    preflight = f'test ! -e {shlex.quote(remote_root+"/projects/atlas")} && test ! -e "$HOME/.codex/config.toml"'
+    preflight = (f'test ! -e {shlex.quote(remote_root+"/projects/atlas")} '
+                 '&& test ! -e "$HOME/.codex/config.toml" && test ! -L "$HOME/.codex/config.toml"')
+    catalog = None
     if not args.code_only:
+        provider = provider_for(settings)
+        catalog = Path.home()/'.codex'/provider.catalog
+        if not catalog.is_file():
+            raise SystemExit(f'Missing {provider.key} model catalog: {catalog}')
         baseline_meta = json.loads(args.baseline.read_text())
         if baseline_meta.get('host',baseline_meta.get('remote_host')) != settings['host']:
             raise SystemExit('Baseline host does not match target; supply --baseline for this host')
@@ -112,9 +124,9 @@ def main():
     with tarfile.open(archive,'w:gz') as tar:
         for f in files:
             tar.add(f,arcname='.local/share/atlas-codex/code/'+str(f.relative_to(ROOT)),recursive=False)
-        if not args.code_only:
+        if catalog is not None:
             add_bytes(tar,'.codex/config.toml',remote_config(settings).encode())
-            tar.add(Path.home()/'.codex/mag-models.json',arcname='.codex/mag-models.json',recursive=False)
+            add_bytes(tar,f'.codex/{catalog.name}',catalog.read_bytes())
             source = Path(settings['projects']['atlas']['source'])
             baseline = json.loads(args.manifest.read_text())
             for row in baseline:

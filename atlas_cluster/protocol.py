@@ -7,6 +7,12 @@ import subprocess
 import threading
 from pathlib import Path
 
+from .providers import CREDENTIAL_ENVS, DEFAULT_PROVIDER, provider_for
+
+
+def ssh_environment():
+    return {key: value for key, value in os.environ.items() if key not in CREDENTIAL_ENVS}
+
 
 class Remote:
     def __init__(self, settings, socket_path, state, store):
@@ -29,16 +35,18 @@ class Remote:
             if self.reader and self.reader.is_alive():
                 self.reader.join(timeout=3)
                 if self.reader.is_alive(): raise RuntimeError('Previous SSH reader is still closing; retry after checking status')
-            credential = os.environ.get(self.settings['credential_env'])
+            provider = provider_for(self.settings)
+            credential = os.environ.get(provider.credential_env)
             if not credential:
-                raise RuntimeError('AMSC_TOKEN is absent. Restart the bridge from an authenticated laptop shell.')
+                raise RuntimeError(f'{provider.credential_env} is absent. Restart the bridge from an authenticated laptop shell.')
             root = self.settings['remote_root']
             self._cancel_forward()
             # Respect the user's SSH configuration, including its authenticated
             # multiplexed connection. Only remove our own stale socket inode.
             subprocess.run(['ssh','-o','BatchMode=yes','-o','ConnectTimeout=10',self.settings['host'],
                             f'if test -S {shlex.quote(root+"/bridge.sock")}; then rm {shlex.quote(root+"/bridge.sock")}; fi'],
-                           stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
+                           stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           check=True,timeout=20,env=ssh_environment())
             cmd = ['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=10',
                    '-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3',
                    '-o','ExitOnForwardFailure=yes','-o','StreamLocalBindUnlink=yes',
@@ -48,11 +56,14 @@ class Remote:
             self.loaded.clear()
             self.last_error = None
             with open(self.state/f'ssh-{self.settings["host"]}-stderr.log', 'a') as err:
-                process = subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=err)
+                process = subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=err,env=ssh_environment())
             self.process = process
-            process.stdin.write((json.dumps({'credential':credential})+'\n').encode())
+            envelope = {'credential':credential}
+            if provider.key != DEFAULT_PROVIDER:
+                envelope['credential_env'] = provider.credential_env
+            process.stdin.write((json.dumps(envelope)+'\n').encode())
             process.stdin.flush()
-            del credential
+            del credential, envelope
             self.reader = threading.Thread(target=self._reader,args=(process,),daemon=True)
             self.reader.start()
             try:
@@ -172,7 +183,8 @@ class Remote:
         try:
             subprocess.run(['ssh','-o','BatchMode=yes','-o','ConnectTimeout=10','-O','cancel',
                             '-R',f'{self.settings["remote_root"]}/bridge.sock:{self.socket_path}',self.settings['host']],
-                           stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
+                           stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           timeout=15,env=ssh_environment())
         except subprocess.TimeoutExpired:
             pass
 
