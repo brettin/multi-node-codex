@@ -152,6 +152,11 @@ class Store:
             return {'events': [{**dict(r),'data':json.loads(r['data'])} for r in rows],
                     'cursor':rows[-1]['id'] if rows else after}
 
+    def active_runs(self, host):
+        with self.db() as db:
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM runs WHERE host=? AND status IN ('running','dispatching','disconnected')",(host,))]
+
     def status(self, run_id=None, host=None):
         with self.db() as db:
             where, args = (' WHERE run=?', (run_id,)) if run_id else ('', ())

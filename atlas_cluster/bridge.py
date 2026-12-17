@@ -44,6 +44,9 @@ class Bridge:
         return selected['host'],selected,self.remotes[selected['host']]
 
     def call(self, action, args):
+        if action == 'team_health':
+            if args: raise ValueError('team_health takes no arguments')
+            return {'status':'ok','pid':os.getpid()}
         if action == 'team_status':
             args = dict(args)
             refresh = args.pop('refresh_remote',False)
@@ -93,9 +96,8 @@ class Bridge:
             raise ValueError('Prompt must be 1–65536 characters')
         if project not in settings['projects']: raise ValueError('Unknown project')
         with self.control_locks[host]:
-            for r in self.store.status(host=host)['runs']:
-                if r['status'] in ('running','dispatching','disconnected'):
-                    raise ValueError(f"Run {r['run']} on {host} is {r['status']}; inspect/interrupt before dispatching. Only one team per host runs at once.")
+            for r in self.store.active_runs(host):
+                raise ValueError(f"Run {r['run']} on {host} is {r['status']}; inspect/interrupt before dispatching. Only one team per host runs at once.")
             self.memory.bind_run(project,run_id)
             mailbox = coordinator_mailbox(host,self.default_host)
             context = self.memory.memory_context(project,run_id,

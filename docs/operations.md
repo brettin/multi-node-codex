@@ -13,7 +13,7 @@ python3 teamctl.py start
 python3 teamctl.py connect --host dell1
 python3 teamctl.py connect --host dell2
 python3 teamctl.py connect --host spark1
-python3 teamctl.py call team_status '{"refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","refresh_remote":true}'
 ```
 
 `start` launches the laptop bridge; `connect` starts each SSH-managed remote app server. Neither starts agent model work. A repeat `start` reports an already-running bridge; it does not refresh that process's environment. `connect` leaves an already-connected host unchanged.
@@ -37,6 +37,37 @@ Use the same project and run ID when recovering the same work, or a fresh run
 ID for independent work. Cross-run knowledge is recalled within the project;
 checkpoints belong to the specified run. Remote dispatch retrieves a bounded
 packet automatically. Retrieval does not start a model or continue a saved task.
+
+## Status size and health checks
+
+`start` uses `team_health` and prints only `status: "ok"` and the bridge PID.
+`python3 teamctl.py health` performs the same check without launching a bridge.
+It confirms request/response handling, not database or SSH health, and reads no
+history or remote state.
+
+For routine status, select the intended run ID (it need not exist yet):
+
+```sh
+python3 teamctl.py status --run-id YOUR-RUN
+python3 teamctl.py status --run-id YOUR-RUN --host dell2
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","refresh_remote":true}'
+```
+
+Run filtering covers runs, tasks and artifacts. Host filtering covers runs only;
+tasks and artifacts are shared within a run. Configured host connection details
+remain visible. `refresh_remote` inspects all active native threads on the
+selected host(s), regardless of the run filter. Unfiltered status is retained
+for compatibility and deliberate history inspection. Responses are capped at
+64 MiB; exceeding that cap reports an explicit error recommending run filtering.
+A single run can eventually exceed the cap too; there is no pagination yet.
+
+For an existing installation, checkpoint active work, stop the bridge and update
+remote adapters using the existing code-only deployment procedure. Restart from
+a shell with the selected provider credential, reconnect hosts, and reload MCP
+clients to discover `team_health`. An older running bridge lacks this action;
+`start` reports the health error rather than launching a duplicate. The larger
+client limit and `--run-id` work with the older bridge immediately. Preserve the
+database and lock file; neither needs deletion.
 
 ## Launch a coordinated task
 
@@ -85,7 +116,7 @@ already-running agents.
    blockers, next steps and pending reviews. Wait for successful write receipts;
    if a participant is unreachable, identify its last durable checkpoint rather
    than assuming a final save happened. Finish active tasks where possible and
-   inspect `team_status` with `refresh_remote=true`. Review the saved checkpoints:
+   inspect `team_status` with the shared `run_id` and `refresh_remote=true`. Review the saved checkpoints:
 
    ```sh
    python3 teamctl.py call team_checkpoint_list '{"project":"atlas","run_id":"YOUR-RUN"}'
@@ -97,7 +128,7 @@ already-running agents.
 
    ```sh
    python3 teamctl.py call team_interrupt '{"run_id":"YOUR-RUN","host":"dell2"}'
-   python3 teamctl.py call team_status '{"host":"dell2","refresh_remote":true}'
+   python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","host":"dell2","refresh_remote":true}'
    ```
 
 3. Close one remote connection, or the whole bridge:
@@ -124,7 +155,7 @@ After checkpointing that host's work:
 ```sh
 python3 teamctl.py disconnect --host dell2
 python3 teamctl.py connect --host dell2
-python3 teamctl.py call team_status '{"host":"dell2","refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","host":"dell2","refresh_remote":true}'
 ```
 
 Other hosts stay connected. Use this after a remote configuration/binary change or to recover that connection. It reuses the credential already held by the laptop bridge.
@@ -145,7 +176,7 @@ python3 teamctl.py start
 python3 teamctl.py connect --host dell1
 python3 teamctl.py connect --host dell2
 python3 teamctl.py connect --host spark1
-python3 teamctl.py call team_status '{"refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","refresh_remote":true}'
 ```
 
 Restarting is required to replace the bridge's inherited token. Reconnecting only the remote servers does not load a changed token from your current shell into an already-running bridge.
@@ -169,9 +200,9 @@ The daemon command does not manage this bridge's remote servers. `remote_launch.
 ## Recover after sleep, network loss or an uncertain turn
 
 ```sh
-python3 teamctl.py status
+python3 teamctl.py status --run-id YOUR-RUN
 python3 teamctl.py connect --host dell2
-python3 teamctl.py call team_status '{"host":"dell2","refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","host":"dell2","refresh_remote":true}'
 python3 teamctl.py call team_events '{"run_id":"YOUR-RUN","limit":50}'
 python3 teamctl.py call team_checkpoint_list '{"project":"atlas","run_id":"YOUR-RUN"}'
 python3 teamctl.py call team_memory_context '{"project":"atlas","run_id":"YOUR-RUN","owner":"laptop-coordinator","query":"the interrupted task topic"}'

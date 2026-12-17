@@ -1,4 +1,6 @@
 import errno
+import io
+import json
 import socket
 import tempfile
 import threading
@@ -12,6 +14,58 @@ from atlas_cluster.bridge import Bridge, Handler, Server
 
 
 class SocketTransportTests(unittest.TestCase):
+    def test_response_size_boundaries(self):
+        limit = 64 * 1024 * 1024
+        prefix, suffix = b'{"result":"', b'"}\n'
+        for size in (8 * 1024 * 1024 + 1, limit, limit + 1):
+            with self.subTest(size=size):
+                body_length = size - len(prefix) - len(suffix)
+                with io.BytesIO(prefix + b'x' * body_length + suffix) as stream,\
+                        patch.object(teamctl,'connect_socket') as connect:
+                    sock = connect.return_value.__enter__.return_value
+                    sock.makefile.return_value = stream
+                    if size > limit:
+                        with self.assertRaisesRegex(RuntimeError,'exceeds 64 MiB.*run_id'):
+                            teamctl.call('/test','team_status',{})
+                    else:
+                        self.assertEqual(len(teamctl.call('/test','team_status',{})),body_length)
+                    sock.sendall.assert_called_once()
+
+    def test_health_and_run_scoped_status_over_socket(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+            root = Path(tmp)
+            (root/'.state').mkdir()
+            (root/'settings.json').write_text('{"host":"test"}')
+            path = str(root/'bridge.sock')
+            with Server(path,Handler) as server:
+                server.bridge = Bridge(root)
+                for run in ('current','other'):
+                    server.bridge.store.save_run(run,'atlas','thread',None,'completed')
+                    server.bridge.store.task_claim(run,'task','worker')
+                    server.bridge.store.artifact_put(run,'proof','worker','evidence')
+                thread = threading.Thread(target=server.serve_forever,
+                                          kwargs={'poll_interval':0.01},daemon=True)
+                thread.start()
+                try:
+                    with patch.object(server.bridge.store,'db',side_effect=AssertionError('History accessed')),\
+                            patch.object(server.bridge.remote,'connect',side_effect=AssertionError('SSH accessed')),\
+                            patch('sys.argv',['teamctl.py','--socket',path,'health']),\
+                            patch('sys.stdout',new_callable=io.StringIO) as output:
+                        teamctl.main()
+                        self.assertEqual(json.loads(output.getvalue()),{'status':'ok','pid':teamctl.os.getpid()})
+                    with patch('sys.argv',['teamctl.py','--socket',path,'status','--run-id','current','--host','test']),\
+                            patch('sys.stdout',new_callable=io.StringIO) as output:
+                        teamctl.main()
+                        status = json.loads(output.getvalue())
+                    for key in ('runs','tasks','artifacts'):
+                        self.assertEqual([r['run'] for r in status[key]],['current'])
+                    self.assertEqual(status['runs'][0]['host'],'test')
+                    self.assertNotIn('token',status['tasks'][0])
+                    self.assertEqual(len(teamctl.call(path,'team_status',{})['runs']),2)
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_worker_burst_before_first_accept(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp, ExitStack() as stack:
             path = tmp + '/bridge.sock'

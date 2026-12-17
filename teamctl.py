@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
 def connect_socket(socket_path):
@@ -36,11 +37,13 @@ def connect_socket(socket_path):
 def call(socket_path, action, args):
     # Once transmission starts, retrying could repeat a claim or dispatch.
     with connect_socket(socket_path) as sock:
-        sock.settimeout(900)
+        sock.settimeout(5 if action == 'team_health' else 900)
         sock.sendall((json.dumps({'action':action,'args':args})+'\n').encode())
         with sock.makefile('rb') as stream:
-            line = stream.readline(8388609)
-        if not line or len(line)>8388608: raise RuntimeError('Invalid bridge response')
+            line = stream.readline(MAX_RESPONSE_BYTES+1)
+        if len(line)>MAX_RESPONSE_BYTES:
+            raise RuntimeError('Bridge response exceeds 64 MiB; filter team_status by run_id (CLI: status --run-id RUN_ID).')
+        if not line: raise RuntimeError('Invalid bridge response')
         response = json.loads(line)
         if 'error' in response: raise RuntimeError(response['error'])
         return response['result']
@@ -51,9 +54,12 @@ def main():
     parser.add_argument('--socket',default=str(ROOT/'.state/bridge.sock'))
     sub = parser.add_subparsers(dest='command',required=True)
     sub.add_parser('serve');sub.add_parser('start');sub.add_parser('stop')
+    sub.add_parser('health',help='Check bridge responsiveness without reading history or contacting hosts.')
     for action in ('connect','disconnect','status'):
         host_command = sub.add_parser(action)
         host_command.add_argument('--host')
+        if action == 'status':
+            host_command.add_argument('--run-id',help='Limit runs, tasks and artifacts to this shared run.')
     mcp = sub.add_parser('mcp');mcp.add_argument('--worker',action='store_true')
     req = sub.add_parser('call');req.add_argument('action');req.add_argument('json',nargs='?',default='{}')
     req.add_argument('--file',help='Read arguments from JSON file instead of a command-line literal; use - for stdin.')
@@ -67,8 +73,10 @@ def main():
         serve_mcp(invoke,args.worker);return
     if args.command == 'start':
         try:
-            print(json.dumps(invoke('team_status',{}),indent=2));return
-        except RuntimeError: pass
+            print(json.dumps(invoke('team_health',{}),indent=2));return
+        except RuntimeError as exc:
+            if not str(exc).startswith('Bridge unavailable'):
+                raise RuntimeError(f'Bridge health check failed: {exc}. If the running bridge predates team_health, stop and restart it when safe.') from exc
         from atlas_cluster.settings import load_settings
         credential_env = load_settings(ROOT)['credential_env']
         if not os.environ.get(credential_env):
@@ -81,9 +89,9 @@ def main():
         for _ in range(50):
             time.sleep(.1)
             try:
-                print(json.dumps(invoke('team_status',{}),indent=2));return
-            except RuntimeError: pass
-        raise RuntimeError('Bridge did not start; inspect .state/bridge.log')
+                print(json.dumps(invoke('team_health',{}),indent=2));return
+            except RuntimeError as exc: last_error = exc
+        raise RuntimeError(f'Bridge did not start; inspect .state/bridge.log. Last health check: {last_error}')
     if args.command == 'stop':
         pidfile = ROOT/'.state/bridge.pid'
         if not pidfile.exists(): print('Bridge already stopped');return
@@ -97,7 +105,9 @@ def main():
             if not pidfile.exists(): print('Bridge stopped; SSH app server disconnected');return
             time.sleep(.1)
         raise RuntimeError('Stop is still pending; inspect the bridge process')
-    if args.command == 'status': value = invoke('team_status',{'host':args.host} if args.host else {})
+    if args.command == 'health': value = invoke('team_health',{})
+    elif args.command == 'status':
+        value = invoke('team_status',{k:v for k,v in (('host',args.host),('run_id',args.run_id)) if v is not None})
     elif args.command in ('connect','disconnect'): value = invoke('_'+args.command,{'host':args.host} if args.host else {})
     else:
         raw = sys.stdin.read() if args.file == '-' else Path(args.file).read_text() if args.file else args.json
