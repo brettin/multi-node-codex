@@ -71,7 +71,7 @@ MCP server `0.3.0` adds eight tools:
 - `team_memory_put`, `team_memory_review`, `team_memory_get`,
   `team_memory_search`, `team_memory_context`.
 
-The laptop adapter exposes 19 tools. Remote worker adapters expose 16, omitting
+The laptop adapter exposes 20 tools. Remote worker adapters expose 17, omitting
 dispatch, interrupt and memory review. Acceptance requires a reviewer identity
 different from the author. These identities are trusted participant labels, not
 authenticated roles; hiding review from the worker adapter is a workflow

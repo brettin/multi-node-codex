@@ -32,16 +32,37 @@ class BridgeTests(unittest.TestCase):
                      patch.object(teamctl, 'ROOT', self.root), \
                      patch('sys.argv', ['teamctl.py','start']), \
                      patch.dict(teamctl.os.environ, {present:'fixture'}, clear=True), \
-                     patch.object(teamctl, 'call', side_effect=[RuntimeError('not running'),{}]), \
+                     patch.object(teamctl, 'call', side_effect=[RuntimeError('Bridge unavailable'),{}]) as request, \
                      patch.object(teamctl.os, 'umask'), patch.object(teamctl.time, 'sleep'), \
                      patch.object(teamctl.subprocess, 'Popen') as launch, patch('builtins.print'):
                     if present == key:
                         teamctl.main()
                         launch.assert_called_once()
+                        self.assertEqual([c.args[1:] for c in request.call_args_list],
+                                         [('team_health',{}),('team_health',{})])
                     else:
                         with self.assertRaisesRegex(RuntimeError, key+' is not available'):
                             teamctl.main()
                         launch.assert_not_called()
+
+    def test_start_keeps_running_bridge_without_new_credentials(self):
+        with patch.object(teamctl,'ROOT',self.root),\
+                patch('sys.argv',['teamctl.py','start']),\
+                patch.dict(teamctl.os.environ,{},clear=True),\
+                patch.object(teamctl,'call',return_value={}) as request,\
+                patch.object(teamctl.subprocess,'Popen') as launch,patch('builtins.print'):
+            teamctl.main()
+            launch.assert_not_called()
+            request.assert_called_once_with(str(self.root/'.state/bridge.sock'),'team_health',{})
+
+    def test_start_reports_health_error_without_launching_duplicate(self):
+        with patch.object(teamctl,'ROOT',self.root),\
+                patch('sys.argv',['teamctl.py','start']),\
+                patch.object(teamctl,'call',side_effect=RuntimeError('ValueError: Unknown action: team_health')),\
+                patch.object(teamctl.subprocess,'Popen') as launch:
+            with self.assertRaisesRegex(RuntimeError,'stop and restart it when safe'):
+                teamctl.main()
+            launch.assert_not_called()
 
     def test_message_never_starts_an_idle_turn(self):
         result=self.bridge.message('r','local','remote-coordinator','hello',steer=True)
@@ -58,8 +79,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len(self.bridge.store.inbox('r','remote-coordinator')['messages']),1)
 
     def test_dispatch_refuses_a_second_active_coordinator(self):
-        self.bridge.store.save_run('r','atlas','t','turn','running')
-        with self.assertRaises(ValueError):self.bridge.dispatch('another','work')
+        for status in ('running','dispatching','disconnected'):
+            self.bridge.store.save_run('r','atlas','t','turn',status)
+            with self.subTest(status=status),\
+                    patch.object(self.bridge.store,'status',side_effect=AssertionError('History must not be loaded')),\
+                    self.assertRaisesRegex(ValueError,'Run r on test is '+status):
+                self.bridge.dispatch('another','work')
         self.bridge.remote.request.assert_not_called()
 
     def test_dispatch_refuses_native_children_still_running(self):

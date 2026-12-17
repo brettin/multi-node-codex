@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import MAX_RESPONSE_BYTES
 from .protocol import Remote, user_input
 from .store import Store, name
 from .memory import Memory
@@ -16,6 +17,24 @@ from .settings import load_settings, for_host, coordinator_mailbox
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT/'.state'
 SOCKET = STATE/'bridge.sock'
+RESPONSE_WARNING_BYTES = 48 * 1024 * 1024
+
+
+def encode_reply(request, reply):
+    encoded = (json.dumps(reply)+'\n').encode()
+    if ('result' in reply and isinstance(request,dict) and request.get('action') == 'team_status'
+            and RESPONSE_WARNING_BYTES <= len(encoded) <= MAX_RESPONSE_BYTES):
+        if dict(request.get('args',{})).get('run_id') is None:
+            warning = ('team_status response is approaching the 64 MiB limit; '
+                       'pass run_id to limit runs, tasks and artifacts.')
+        else:
+            warning = ('team_status response for this run is approaching the 64 MiB limit; '
+                       'a single run can exceed the limit and status pagination is not available.')
+        warned_reply = {**reply,'result':{**reply['result'],'response_warning':warning}}
+        warned_encoded = (json.dumps(warned_reply)+'\n').encode()
+        if len(warned_encoded) <= MAX_RESPONSE_BYTES:
+            return warned_encoded
+    return encoded
 
 
 class Bridge:
@@ -44,6 +63,9 @@ class Bridge:
         return selected['host'],selected,self.remotes[selected['host']]
 
     def call(self, action, args):
+        if action == 'team_health':
+            if args: raise ValueError('team_health takes no arguments')
+            return {'status':'ok','pid':os.getpid()}
         if action == 'team_status':
             args = dict(args)
             refresh = args.pop('refresh_remote',False)
@@ -93,9 +115,8 @@ class Bridge:
             raise ValueError('Prompt must be 1–65536 characters')
         if project not in settings['projects']: raise ValueError('Unknown project')
         with self.control_locks[host]:
-            for r in self.store.status(host=host)['runs']:
-                if r['status'] in ('running','dispatching','disconnected'):
-                    raise ValueError(f"Run {r['run']} on {host} is {r['status']}; inspect/interrupt before dispatching. Only one team per host runs at once.")
+            for r in self.store.active_runs(host):
+                raise ValueError(f"Run {r['run']} on {host} is {r['status']}; inspect/interrupt before dispatching. Only one team per host runs at once.")
             self.memory.bind_run(project,run_id)
             mailbox = coordinator_mailbox(host,self.default_host)
             context = self.memory.memory_context(project,run_id,
@@ -190,6 +211,7 @@ class Bridge:
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
+        request = None
         try:
             self.connection.settimeout(960)
             raw = self.rfile.readline(1048577)
@@ -199,7 +221,7 @@ class Handler(socketserver.StreamRequestHandler):
             reply = {'result':result}
         except Exception as exc:
             reply = {'error':f'{type(exc).__name__}: {exc}'}
-        try: self.wfile.write((json.dumps(reply)+'\n').encode())
+        try: self.wfile.write(encode_reply(request,reply))
         except (BrokenPipeError,ConnectionResetError): pass
 
 

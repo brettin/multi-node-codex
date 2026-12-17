@@ -205,7 +205,7 @@ python3 teamctl.py start
 python3 teamctl.py connect --host dell1
 python3 teamctl.py connect --host dell2
 python3 teamctl.py connect --host spark1
-python3 teamctl.py call team_status '{"refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","refresh_remote":true}'
 ```
 
 Use only hosts present in your settings. Registration appends one marked block, backs up the original config and preserves existing model/provider settings. It refuses a second `atlas_team` registration. If that registration already points to a working bridge, keep using that checkout; moving to this repository is a separate migration.
@@ -215,8 +215,8 @@ On its first startup the bridge creates the coordination and memory tables in
 Check `team_status` reports `unit_memory.version: 1` and `scope: "project"`.
 Check that Codex exposes `team_dispatch` and `team_interrupt` with a `host`
 argument, plus `team_checkpoint_put`, `team_memory_search`, `team_memory_context`
-and `team_memory_review`. The laptop adapter exposes 19 tools; remote worker
-adapters expose 16, omitting dispatch, interrupt and memory review. MCP server
+and `team_memory_review`. The laptop adapter exposes 20 tools; remote worker
+adapters expose 17, omitting dispatch, interrupt and memory review. MCP server
 version is `0.3.0`; it is separate from the pinned Codex version.
 
 If the current chat already exposes the new tools, no refresh is needed.
@@ -329,7 +329,7 @@ transfer of private settings, the current database and MCP registration.
 
 1. Save checkpoints and evidence, finish or explicitly reconcile active and
    uncertain runs, and inspect all native children with
-   `team_status(refresh_remote=true)`. On an older bridge without checkpoint
+   `team_status(run_id=..., refresh_remote=true)`. On an older bridge without checkpoint
    tools, save recovery notes as artifacts and retain their run/revision IDs.
    Stop the bridge before changing its source or remote adapters.
 2. Record the old source commit and preserve source/settings and each remote

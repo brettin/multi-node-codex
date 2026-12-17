@@ -27,7 +27,7 @@ With the example three remote hosts and a separately configured 16-worker laptop
 
 No Python packages need installing: runtime and tests use the standard library. No cloud scheduler, PBS or Slurm integration is included. The bridge does not run at login and starts no research automatically.
 
-This version exposes MCP server `0.3.0`: 19 laptop tools and 16 remote-worker
+This version exposes MCP server `0.3.0`: 20 laptop tools and 17 remote-worker
 tools. Shared memory uses the existing bridge and database; native Codex memory
 features and lifecycle hooks are not required. For an existing installation,
 follow [Upgrade to shared unit memory](docs/deployment.md#upgrade-to-shared-unit-memory)
@@ -43,8 +43,16 @@ python3 teamctl.py start
 python3 teamctl.py connect --host dell1
 python3 teamctl.py connect --host dell2
 python3 teamctl.py connect --host spark1
-python3 teamctl.py call team_status '{"refresh_remote":true}'
+python3 teamctl.py call team_status '{"run_id":"YOUR-RUN","refresh_remote":true}'
 ```
+
+`start` returns a small health response, not full history. Use
+`python3 teamctl.py health` for bridge responsiveness and
+`python3 teamctl.py status --run-id YOUR-RUN` for run-scoped status, optionally
+with `--host HOST`. Health does not check the database or SSH. Replies are capped
+at 64 MiB; unfiltered status remains available but grows with history. See
+[Operations](docs/operations.md#status-size-and-health-checks) for filtering and
+upgrading an already-running bridge.
 
 To close all bridge-managed remote servers:
 

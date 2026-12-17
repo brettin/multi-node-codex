@@ -158,7 +158,7 @@ against hosts already served by another bridge.
 
 Startup adds the memory tables; verify `team_status.unit_memory.version: 1`.
 Refresh MCP discovery only if the new tools are missing. The laptop adapter
-exposes 19 tools and remote adapters expose 16; MCP server version is `0.3.0`.
+exposes 20 tools and remote adapters expose 17; MCP server version is `0.3.0`.
 See [Operations](docs/operations.md) for exact startup, shutdown, credential
 refresh and recovery commands.
 
