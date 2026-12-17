@@ -60,8 +60,10 @@ selected host(s), regardless of the run filter. Unfiltered status is retained
 for compatibility and deliberate history inspection. Responses are capped at
 64 MiB. At 48 MiB, `team_status` includes a `response_warning`: an unfiltered
 request recommends `run_id`, while a filtered request warns that one run can
-also exceed the cap. Exceeding the cap reports an explicit error recommending
-run filtering. There is no pagination yet.
+also exceed the cap. If adding the warning would exceed the cap, the original
+response is returned without the warning so an otherwise valid status remains
+readable. Responses already over the cap still produce an explicit error
+recommending run filtering. There is no pagination yet.
 
 For an existing installation, checkpoint active work, stop the bridge and update
 remote adapters using the existing code-only deployment procedure. Restart from

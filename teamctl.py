@@ -12,8 +12,9 @@ import sys
 import time
 from pathlib import Path
 
+from atlas_cluster import MAX_RESPONSE_BYTES
+
 ROOT = Path(__file__).resolve().parent
-MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
 def connect_socket(socket_path):

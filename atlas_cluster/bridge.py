@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import MAX_RESPONSE_BYTES
 from .protocol import Remote, user_input
 from .store import Store, name
 from .memory import Memory
@@ -21,16 +22,18 @@ RESPONSE_WARNING_BYTES = 48 * 1024 * 1024
 
 def encode_reply(request, reply):
     encoded = (json.dumps(reply)+'\n').encode()
-    if (request and request.get('action') == 'team_status' and 'result' in reply
-            and len(encoded) >= RESPONSE_WARNING_BYTES):
-        if request.get('args',{}).get('run_id') is None:
+    if ('result' in reply and isinstance(request,dict) and request.get('action') == 'team_status'
+            and RESPONSE_WARNING_BYTES <= len(encoded) <= MAX_RESPONSE_BYTES):
+        if dict(request.get('args',{})).get('run_id') is None:
             warning = ('team_status response is approaching the 64 MiB limit; '
                        'pass run_id to limit runs, tasks and artifacts.')
         else:
             warning = ('team_status response for this run is approaching the 64 MiB limit; '
                        'a single run can exceed the limit and status pagination is not available.')
-        reply['result']['response_warning'] = warning
-        encoded = (json.dumps(reply)+'\n').encode()
+        warned_reply = {**reply,'result':{**reply['result'],'response_warning':warning}}
+        warned_encoded = (json.dumps(warned_reply)+'\n').encode()
+        if len(warned_encoded) <= MAX_RESPONSE_BYTES:
+            return warned_encoded
     return encoded
 
 

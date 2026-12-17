@@ -16,24 +16,58 @@ from atlas_cluster.bridge import Bridge, Handler, Server
 
 class SocketTransportTests(unittest.TestCase):
     def test_status_response_size_warning_threshold(self):
-        request = {'action':'team_status','args':{}}
-        reply = {'result':{'payload':'x'}}
-        encoded_size = len((json.dumps(reply)+'\n').encode())
-        with patch.object(bridge,'RESPONSE_WARNING_BYTES',encoded_size+1):
-            self.assertNotIn('response_warning',
-                             json.loads(bridge.encode_reply(request,reply))['result'])
-
+        threshold = 48 * 1024 * 1024
+        overhead = len((json.dumps({'result':{'payload':''}})+'\n').encode())
         for args, message in (
             ({}, 'pass run_id'),
             ({'run_id':'current'}, 'single run can exceed'),
         ):
-            with self.subTest(args=args):
-                request = {'action':'team_status','args':args}
-                reply = {'result':{'payload':'x'}}
-                encoded_size = len((json.dumps(reply)+'\n').encode())
-                with patch.object(bridge,'RESPONSE_WARNING_BYTES',encoded_size):
+            for size in (threshold-1, threshold):
+                with self.subTest(args=args,size=size):
+                    request = {'action':'team_status','args':args}
+                    reply = {'result':{'payload':'x'*(size-overhead)}}
                     result = json.loads(bridge.encode_reply(request,reply))['result']
-                self.assertIn(message,result['response_warning'])
+                    self.assertEqual(result['payload'],reply['result']['payload'])
+                    if size < threshold:
+                        self.assertNotIn('response_warning',result)
+                    else:
+                        self.assertIn(message,result['response_warning'])
+
+    def test_status_warning_preserves_responses_near_limit(self):
+        limit = 64 * 1024 * 1024
+        overhead = len((json.dumps({'result':{'payload':''}})+'\n').encode())
+        for args in ({}, {'run_id':'current'}):
+            for size in (limit-1, limit, limit+1):
+                with self.subTest(args=args,size=size):
+                    reply = {'result':{'payload':'x'*(size-overhead)}}
+                    encoded = bridge.encode_reply({'action':'team_status','args':args},reply)
+                    self.assertEqual(len(encoded),size)
+                    with io.BytesIO(encoded) as stream,\
+                            patch.object(teamctl,'connect_socket') as connect:
+                        sock = connect.return_value.__enter__.return_value
+                        sock.makefile.return_value = stream
+                        if size > limit:
+                            with self.assertRaisesRegex(RuntimeError,'exceeds 64 MiB'):
+                                teamctl.call('/test','team_status',args)
+                        else:
+                            result = teamctl.call('/test','team_status',args)
+                            self.assertNotIn('response_warning',result)
+                            self.assertEqual(result['payload'],reply['result']['payload'])
+
+    def test_malformed_requests_receive_error_reply(self):
+        for raw in (b'[1]\n', b'"invalid"\n', b'1\n', b'true\n', b'null\n', b'{\n'):
+            with self.subTest(raw=raw):
+                client, connection = socket.socketpair()
+                with client, connection:
+                    client.settimeout(1)
+                    server = MagicMock()
+                    client.sendall(raw)
+                    Handler(connection,None,server)
+                    with client.makefile('rb') as stream:
+                        reply = json.loads(stream.readline(4096))
+                    self.assertEqual(set(reply),{'error'})
+                    self.assertRegex(reply['error'],r'^(TypeError|JSONDecodeError): ')
+                    server.bridge.call.assert_not_called()
 
     def test_response_size_boundaries(self):
         limit = 64 * 1024 * 1024
