@@ -16,6 +16,22 @@ from .settings import load_settings, for_host, coordinator_mailbox
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT/'.state'
 SOCKET = STATE/'bridge.sock'
+RESPONSE_WARNING_BYTES = 48 * 1024 * 1024
+
+
+def encode_reply(request, reply):
+    encoded = (json.dumps(reply)+'\n').encode()
+    if (request and request.get('action') == 'team_status' and 'result' in reply
+            and len(encoded) >= RESPONSE_WARNING_BYTES):
+        if request.get('args',{}).get('run_id') is None:
+            warning = ('team_status response is approaching the 64 MiB limit; '
+                       'pass run_id to limit runs, tasks and artifacts.')
+        else:
+            warning = ('team_status response for this run is approaching the 64 MiB limit; '
+                       'a single run can exceed the limit and status pagination is not available.')
+        reply['result']['response_warning'] = warning
+        encoded = (json.dumps(reply)+'\n').encode()
+    return encoded
 
 
 class Bridge:
@@ -192,6 +208,7 @@ class Bridge:
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
+        request = None
         try:
             self.connection.settimeout(960)
             raw = self.rfile.readline(1048577)
@@ -201,7 +218,7 @@ class Handler(socketserver.StreamRequestHandler):
             reply = {'result':result}
         except Exception as exc:
             reply = {'error':f'{type(exc).__name__}: {exc}'}
-        try: self.wfile.write((json.dumps(reply)+'\n').encode())
+        try: self.wfile.write(encode_reply(request,reply))
         except (BrokenPipeError,ConnectionResetError): pass
 
 

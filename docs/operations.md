@@ -58,8 +58,10 @@ tasks and artifacts are shared within a run. Configured host connection details
 remain visible. `refresh_remote` inspects all active native threads on the
 selected host(s), regardless of the run filter. Unfiltered status is retained
 for compatibility and deliberate history inspection. Responses are capped at
-64 MiB; exceeding that cap reports an explicit error recommending run filtering.
-A single run can eventually exceed the cap too; there is no pagination yet.
+64 MiB. At 48 MiB, `team_status` includes a `response_warning`: an unfiltered
+request recommends `run_id`, while a filtered request warns that one run can
+also exceed the cap. Exceeding the cap reports an explicit error recommending
+run filtering. There is no pagination yet.
 
 For an existing installation, checkpoint active work, stop the bridge and update
 remote adapters using the existing code-only deployment procedure. Restart from

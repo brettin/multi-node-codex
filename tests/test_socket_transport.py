@@ -10,10 +10,31 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import teamctl
+from atlas_cluster import bridge
 from atlas_cluster.bridge import Bridge, Handler, Server
 
 
 class SocketTransportTests(unittest.TestCase):
+    def test_status_response_size_warning_threshold(self):
+        request = {'action':'team_status','args':{}}
+        reply = {'result':{'payload':'x'}}
+        encoded_size = len((json.dumps(reply)+'\n').encode())
+        with patch.object(bridge,'RESPONSE_WARNING_BYTES',encoded_size+1):
+            self.assertNotIn('response_warning',
+                             json.loads(bridge.encode_reply(request,reply))['result'])
+
+        for args, message in (
+            ({}, 'pass run_id'),
+            ({'run_id':'current'}, 'single run can exceed'),
+        ):
+            with self.subTest(args=args):
+                request = {'action':'team_status','args':args}
+                reply = {'result':{'payload':'x'}}
+                encoded_size = len((json.dumps(reply)+'\n').encode())
+                with patch.object(bridge,'RESPONSE_WARNING_BYTES',encoded_size):
+                    result = json.loads(bridge.encode_reply(request,reply))['result']
+                self.assertIn(message,result['response_warning'])
+
     def test_response_size_boundaries(self):
         limit = 64 * 1024 * 1024
         prefix, suffix = b'{"result":"', b'"}\n'
